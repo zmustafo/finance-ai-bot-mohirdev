@@ -29,7 +29,8 @@ def repo_root() -> str:
 def main() -> None:
     tool = sys.argv[1] if len(sys.argv) > 1 else "unknown"
     try:
-        data = json.loads(sys.stdin.read() or "{}")
+        # Байты, а не sys.stdin.read(): тот на Windows декодирует кодовой страницей ANSI (cp1251)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
     except json.JSONDecodeError:
         data = {}
     prompt = redact((data.get("prompt") or "").strip())
@@ -51,6 +52,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         main()
     except Exception as exc:  # never break the user's prompt

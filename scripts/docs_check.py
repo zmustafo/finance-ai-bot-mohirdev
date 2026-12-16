@@ -99,7 +99,8 @@ def check():
 
 def hook():
     try:
-        data = json.loads(sys.stdin.read() or "{}")
+        # Байты, а не sys.stdin.read(): тот на Windows декодирует кодовой страницей ANSI (cp1251)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
     except json.JSONDecodeError:
         data = {}
     cmd = (data.get("tool_input") or {}).get("command") or ""
@@ -126,6 +127,8 @@ def hook():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     if "--hook" in sys.argv:
         try:
             hook()
