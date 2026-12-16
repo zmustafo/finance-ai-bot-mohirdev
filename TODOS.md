@@ -1,15 +1,13 @@
 ## Now
-Фаза 0 закончена: код базы v0.9.0 перенесён в репо (8 модульных коммитов, слияние в `main`, тег `v0.9.0`), журнал промптов чистится от секретов и личных данных.
-Дальше — фаза 1 (Brainstorm): брейншторм пилота «Долги», итог в `docs/brainstorm/01-dolgi.md` и `docs/PRD.md` 0.1.
+Фаза 1 закончена: брейншторм пилота «Долги» (`docs/brainstorm/01-dolgi.md`) и `docs/PRD.md` 0.1; объём — вариант 3 с откатом на 2, ответы 1–7 — допущения до подтверждения владельца (`docs/OPEN_QUESTIONS.md`, № 2–8).
+Дальше — фаза 2 (Research): как сделать «одну правду» о долгах и что делать со старыми записями, как ИИ отличает возврат от дохода, экраны долгов в похожих продуктах — с источниками в `docs/RESEARCH.md`.
 Срок сдачи — 27.12.2026, 23:59 по Ташкенту.
 
 ## Open
-- [ ] Phase 1: brainstorm with AI (guide/01-brainstorm.md)
 - [ ] остальные разделы по образцу пилота (после интенсива)
 - [ ] ИИ-финансист (после интенсива)
 
 ## Phases
-- [ ] 1. Brainstorm: docs/brainstorm/, docs/OPEN_QUESTIONS.md, docs/PRD.md v1
 - [ ] 2. Research: docs/RESEARCH.md (similar products, tools, stack, with sources)
 - [ ] 3. Planning: detailed PRD, docs/ARCHITECTURE.md, docs/STAGES.md, docs/decisions.md, project README
 - [ ] 4. Build: stage by stage, VERSION + CHANGELOG + git tag per stage
@@ -22,3 +20,4 @@
 - [x] Защита ai-log: хуки читают и пишут UTF-8, журнал промптов чистится от секретов и личных данных (0.0.0)
 - [x] raw-лог 17.12: служебная строка с локальным путём очищена, файл в git (0.0.0)
 - [x] Импорт кода базы v0.9.0: 161 файл байт в байт, `.gitignore` и `.env.example` объединены с шаблонными (0.9.0)
+- [x] Phase 1 (Brainstorm): пилот «Долги» — `docs/brainstorm/01-dolgi.md`, `docs/PRD.md` 0.1, вопросы владельцу в `docs/OPEN_QUESTIONS.md` (0.9.0)
