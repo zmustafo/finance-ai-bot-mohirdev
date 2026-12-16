@@ -1,0 +1,46 @@
+{
+  "hooks": {
+    "BeforeAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "log-prompt",
+            "type": "command",
+            "command": "python3 \"$GEMINI_PROJECT_DIR/scripts/log_prompt.py\" gemini || python \"$GEMINI_PROJECT_DIR/scripts/log_prompt.py\" gemini",
+            "timeout": 5000,
+            "description": "Save each prompt to ai-log/raw/"
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "name": "security-check",
+            "type": "command",
+            "command": "python3 \"$GEMINI_PROJECT_DIR/scripts/security_check.py\"",
+            "timeout": 5000,
+            "description": "Block secrets in code"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [
+          {
+            "name": "docs-check",
+            "type": "command",
+            "command": "python3 \"$GEMINI_PROJECT_DIR/scripts/docs_check.py\" --hook || python \"$GEMINI_PROJECT_DIR/scripts/docs_check.py\" --hook",
+            "timeout": 10000,
+            "description": "Check docs format after git commit/push"
+          }
+        ]
+      }
+    ]
+  }
+}
