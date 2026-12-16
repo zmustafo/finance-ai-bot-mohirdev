@@ -1,8 +1,10 @@
 ## Now
-Phase 0: the template is forked, nothing started yet. Next step: choose a project in projects/ and start Phase 1 (brainstorm) with the AI.
+Фаза 0 — подготовка: рамка проекта записана в `docs/decisions.md` (brownfield на базе v0.9.0, язык — русский, `AGENTS.md` не правим).
+Следующие шаги: защита ai-log от личных данных, затем импорт кода v0.9.0, потом фаза 1 (Brainstorm).
+Срок сдачи — 27.12.2026, 23:59 по Ташкенту.
 
 ## Open
-- [ ] Choose a project (projects/SUGGESTED_PROJECTS.md)
+- [ ] raw-лог 17.12: убрать служебную строку с локальным путём и закоммитить — на шаге защиты ai-log
 - [ ] Phase 1: brainstorm with AI (guide/01-brainstorm.md)
 
 ## Phases
@@ -15,3 +17,4 @@ Phase 0: the template is forked, nothing started yet. Next step: choose a projec
 
 ## Done
 - [x] Fork the template (0.0.0)
+- [x] Choose a project: Finance AI Bot — свой проект, brownfield (0.0.0)
