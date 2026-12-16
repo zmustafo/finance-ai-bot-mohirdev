@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Save every prompt you send to the AI into ai-log/raw/YYYY-MM-DD.md.
+"""Сохраняет каждый промпт к ИИ в ai-log/raw/ГГГГ-ММ-ДД.md.
 
-Runs as a "prompt submitted" hook in Claude Code (UserPromptSubmit),
-Codex (UserPromptSubmit) and Gemini CLI (BeforeAgent). All three send a JSON
-object on stdin with a "prompt" field. Anything that looks like an API key
-is replaced with [REDACTED ...] so it never reaches git. The script never
-blocks your prompt: whatever happens, it prints "{}" and exits 0.
+Хук «промпт отправлен»: Claude Code (UserPromptSubmit), Codex (UserPromptSubmit)
+и Gemini CLI (BeforeAgent). Все три присылают на stdin JSON с полем "prompt".
+Перед записью log_redact.redact_log() заменяет секреты и личные данные (ключи,
+номера карт, телефоны, e-mail, пути с именем пользователя...) на [REDACTED ...],
+чтобы они не попали в git. Если очистка упала, вместо промпта в журнал идёт
+строка [prompt not saved: redaction error]. Промпт хук не блокирует: что бы
+ни случилось, печатает "{}" и выходит с кодом 0.
 
-Usage (by hand):  echo '{"prompt":"hello"}' | python3 scripts/log_prompt.py claude
+Вручную:  echo '{"prompt":"hello"}' | python3 scripts/log_prompt.py claude
 """
 import datetime
 import json
@@ -15,7 +17,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from secrets_patterns import redact  # noqa: E402
+
+REDACTION_ERROR = "[prompt not saved: redaction error]"
 
 
 def repo_root() -> str:
@@ -26,6 +29,17 @@ def repo_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def clean(prompt: str) -> str:
+    """Очищенный промпт; при любой ошибке очистки — заглушка, но никогда не исходный текст."""
+    try:
+        from log_redact import redact_log  # импорт здесь: сломанный модуль — тоже ошибка очистки
+
+        return redact_log(prompt)
+    except Exception as exc:
+        print(f"log_prompt: redaction error: {type(exc).__name__}", file=sys.stderr)
+        return REDACTION_ERROR
+
+
 def main() -> None:
     tool = sys.argv[1] if len(sys.argv) > 1 else "unknown"
     try:
@@ -33,9 +47,10 @@ def main() -> None:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
     except json.JSONDecodeError:
         data = {}
-    prompt = redact((data.get("prompt") or "").strip())
+    prompt = (data.get("prompt") or "").strip()
     if not prompt:
         return
+    prompt = clean(prompt)
 
     now = datetime.datetime.now()
     folder = os.path.join(repo_root(), "ai-log", "raw")
@@ -44,7 +59,8 @@ def main() -> None:
     new_file = not os.path.exists(path)
 
     quoted = "\n".join("> " + line for line in prompt.splitlines())
-    with open(path, "a", encoding="utf-8") as f:
+    # replace: одиночный суррогат из JSON (\ud800) иначе уронил бы запись, и промпт пропал бы
+    with open(path, "a", encoding="utf-8", errors="replace") as f:
         if new_file:
             f.write(f"# Raw prompts {now:%Y-%m-%d}\n\n"
                     "Saved automatically by scripts/log_prompt.py. Do not edit.\n\n")
