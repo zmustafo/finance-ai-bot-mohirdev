@@ -1,6 +1,6 @@
 ## Now
-Фаза 1 закончена: брейншторм пилота «Долги» (`docs/brainstorm/01-dolgi.md`) и `docs/PRD.md` 0.1; объём — вариант 3 с откатом на 2, ответы 1–7 — допущения до подтверждения владельца (`docs/OPEN_QUESTIONS.md`, № 2–8).
-Дальше — фаза 2 (Research): как сделать «одну правду» о долгах и что делать со старыми записями, как ИИ отличает возврат от дохода, экраны долгов в похожих продуктах — с источниками в `docs/RESEARCH.md`.
+Фаза 2 закончена: `docs/RESEARCH.md` — похожие продукты, трудные места а–ж, стек, версии, ИИ-модели и сводная рекомендация; проверка модели (№ 1) и новые вопросы № 9–11 — в `docs/OPEN_QUESTIONS.md`.
+Дальше — фаза 3 (Planning): выбрать устройство «одной правды» и способ для старых записей, написать `docs/ARCHITECTURE.md` и `docs/STAGES.md`, внести решения в `docs/decisions.md`, оформить README проекта.
 Срок сдачи — 27.12.2026, 23:59 по Ташкенту.
 
 ## Open
@@ -8,7 +8,6 @@
 - [ ] ИИ-финансист (после интенсива)
 
 ## Phases
-- [ ] 2. Research: docs/RESEARCH.md (similar products, tools, stack, with sources)
 - [ ] 3. Planning: detailed PRD, docs/ARCHITECTURE.md, docs/STAGES.md, docs/decisions.md, project README
 - [ ] 4. Build: stage by stage, VERSION + CHANGELOG + git tag per stage
 - [ ] 5. Ship: лендинг на GitHub Pages и видео на 40 секунд (живая ссылка — лендинг, а не работающий бот); docs/DEPLOY.md с шагами отката
@@ -21,3 +20,4 @@
 - [x] raw-лог 17.12: служебная строка с локальным путём очищена, файл в git (0.0.0)
 - [x] Импорт кода базы v0.9.0: 161 файл байт в байт, `.gitignore` и `.env.example` объединены с шаблонными (0.9.0)
 - [x] Phase 1 (Brainstorm): пилот «Долги» — `docs/brainstorm/01-dolgi.md`, `docs/PRD.md` 0.1, вопросы владельцу в `docs/OPEN_QUESTIONS.md` (0.9.0)
+- [x] Phase 2 (Research): пилот «Долги» — `docs/RESEARCH.md`, итог проверки ИИ-модели и вопросы № 9–11 в `docs/OPEN_QUESTIONS.md` (0.9.0)
