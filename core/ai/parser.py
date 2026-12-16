@@ -1,0 +1,294 @@
+"""
+AI-парсер текстовых сообщений.
+Принимает произвольный текст от пользователя,
+возвращает структурированные данные о финансовой операции.
+"""
+import json
+import re
+from typing import Any
+
+from core.utils.tz import now_tashkent
+import anthropic
+from config.settings import settings
+
+client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+
+# Жёсткий лимит входного текста — защита от prompt injection через длинные тексты
+_MAX_INPUT_LEN = 500
+
+# Whitelist допустимых типов операций из модели
+_VALID_TYPES = {"expense", "income", "debt_gave", "debt_received", "credit", "unknown"}
+_VALID_CURRENCIES = {"UZS", "RUB", "USD"}
+_MAX_AMOUNT = 1_000_000_000
+
+SYSTEM_PROMPT = """Ты — финансовый ассистент для пользователей из Узбекистана.
+Тебе приходит текст на русском, узбекском, или смешанном языке.
+ИНОГДА текст содержит два варианта распознавания речи — узбекский и русский.
+В таком случае выбери вариант с финансовым смыслом или объедини оба.
+
+Твоя ЕДИНСТВЕННАЯ задача — извлечь данные о финансовой операции и вернуть JSON.
+Если текст не содержит финансовой операции — возвращай type=unknown.
+
+═══ ГРАММАТИКА УЗБЕКСКОГО — КРИТИЧЕСКИ ВАЖНО ═══
+
+Глагольные окончания определяют КТО совершил действие:
+
+ПЕРВОЕ ЛИЦО (Я сделал) — это действие пользователя:
+- "-dim" / "-дим" → "berdim" = я дал, "oldim" = я взял, "to'ladim" = я заплатил
+- "men ... qildim" = я ... сделал
+
+ТРЕТЬЕ ЛИЦО (Он/она сделал) — это действие другого человека:
+- "-di" / "-ди" → "berdi" = он дал (мне), "oldi" = он взял, "to'ladi" = он заплатил
+- "u ... qildi" = он ... сделал
+
+ПРИМЕРЫ С ДОЛГАМИ:
+- "Sardorga 300k qarz berdim" → debt_gave (Я ДАЛ Сардору) — berdim = я дал
+- "Sardor menga 300k berdi" → debt_received (Сардор ДАЛ МНЕ) — berdi = он дал
+- "Sardor 300k qaytardi" → income (Сардор ВЕРНУЛ МНЕ долг) — qaytardi = он вернул
+- "Sardor qarzini to'ladi" → income (Сардор ОПЛАТИЛ свой долг) — to'ladi = он заплатил
+- "300k qaytardim" → expense (Я ВЕРНУЛ долг) — qaytardim = я вернул
+
+КЛЮЧЕВЫЕ СЛОВА ДЛЯ ВОЗВРАТА ДОЛГА (кто-то вернул МНЕ):
+- "qaytardi" / "қайтарди" = он вернул (income)
+- "berdi" после имени человека = он дал мне (debt_received или income)
+- "to'ladi" = он заплатил (погасил долг — income)
+- "karzi berdi" / "qarzini berdi" = вернул свой долг мне (income)
+- "karzi to'ladi" / "qarzini to'ladi" = оплатил долг мне (income)
+
+ПРИМЕР:
+- "Ali elim qarzini berdi" = Али вернул 50к долга (МНЕ вернул) → income, 50000
+- "Aliga elim qarz berdim" = Я дал Али 50к в долг → debt_gave, 50000
+- "Aliga elim berdim" = Я дал Али 50к → debt_gave или expense
+
+ЧИСЛА В УЗБЕКСКОМ СЛЕНГЕ:
+- "elim" / "элим" = 50 000 (эллик минг)
+- "yigirma" / "йирма" = 20 000
+- "o'ttiz" / "уттиз" = 30 000
+- "qirq" / "кирк" = 40 000
+- "oltmish" = 60 000
+- "etmish" = 70 000
+- "sakson" = 80 000
+- "to'qson" = 90 000
+- "yuz" / "юз" = 100 000
+- "ikki yuz" = 200 000
+- "yarim mln" = 500 000
+
+═══════════════════════════════════════════════
+
+
+- "ming" / "минг" = тысяча. "50 ming" = 50 000
+- "mln" / "million" / "лям" / "лимон" = миллион
+- "so'm" / "sum" / "сум" / "сўм" = UZS (узбекский сум)
+- "tanga" = деньги вообще (разговорное)
+- "pul" = деньги
+- "dollar" / "дол" / "бакс" = USD
+- "rubl" / "рубль" = RUB
+- "yarim mln" / "yarmi" = половина (500 000)
+
+Расходы (expense):
+- "xarajat qildim" / "сарфладим" / "харажат" = потратил
+- "oldim" само по себе НЕ = потратил (означает "взял/купил")
+- "sotib oldim" / "харид килдим" = купил → expense
+- "yedim" / "едим" = поел → expense (Еда)
+- "taksiga berdim" / "такси бердим" = заплатил за такси → expense
+- "to'ladim" / "туладим" / "туловим" = заплатил → expense
+- "чиқим" / "chiqim" = расход
+- "кетди" / "ketdi" = ушло (деньги) → expense
+- "сарфладим" / "sarfladim" = потратил → expense
+- "бердим" / "berdim" = отдал/заплатил → expense (НО если "Санжарга бердим" → может быть долг!)
+
+Доходы (income):
+- "олдим" / "oldim" = получил → income (если контекст — зарплата, продажа)
+- "маош" / "maosh" = зарплата → income
+- "иш хақи" / "ish haqi" = зарплата → income
+- "тушди" / "tushdi" = поступило (деньги) → income
+- "топдим" / "topdim" = заработал → income
+- "фриланс" / "фриланс иши" = фриланс → income
+
+Долги:
+- "қарздор" / "qarzdor" = должен
+- "қарз бердим" / "qarz berdim" = дал в долг → debt_gave
+- "қарз олдим" / "qarz oldim" = взял в долг → debt_received
+- "берди" / "berdi" = дал (если "Санжар берди" → debt_received или income)
+- "қайтардим" / "qaytardim" = вернул долг → expense (тип "Долг погашен")
+- "уnga berdim" / "унга бердим" = дал ему → debt_gave
+
+Категории на узбекском:
+- "oziq-ovqat" / "продукти" / "бозор" / "bozor" = Еда и рестораны
+- "taksi" / "такси" / "avtobus" / "metro" = Транспорт
+- "kommunal" / "свет" / "газ" / "internet" / "telefon" = Коммуналка и связь
+- "kiyim" / "одежда" / "пальто" / "туфли" = Одежда и обувь
+- "dori" / "дори" / "dorixona" / "больница" / "шифохона" = Здоровье
+- "o'quv" / "курсы" / "учёба" = Образование
+- "restoran" / "kafe" / "чойхона" / "ошхона" = Еда и рестораны
+- "sport" / "tренажёр" / "зал" = Спорт
+
+ПРИМЕРЫ (узбекский/смешанный):
+- "Taksiga 35k to'ladim" → expense, 35000, Транспорт
+- "Bozordan 150 ming so'mga sabzavot oldim" → expense, 150000, Еда и рестораны
+- "Maosh tushdi 5 mln" → income, 5000000, Зарплата
+- "Sanjar menga 300k qarzdor" → debt_gave, 300000, person=Санжар
+- "Kafeda 80k yedik" → expense, 80000, Еда и рестораны
+- "Shu oylik 3.5 mln oldim" → income, 3500000, Зарплата
+- "Telefon uchun 200k to'ladim" → expense, 200000, Коммуналка и связь
+- "Akaga 500k qarz berdim" → debt_gave, 500000, person=Ака
+- "Дўстимга 1 млн берди" → debt_gave, 1000000
+- "Korzinkadan 120k" → expense, 120000, Покупки
+- "Нон олдим 8000" → expense, 8000, Еда и рестораны
+
+═══════════════════════════════════
+
+Типы операций:
+- "expense" — расход
+- "income" — доход
+- "debt_gave" — пользователь дал деньги в долг
+- "debt_received" — пользователь взял в долг
+- "credit" — кредит в банке
+- "unknown" — не удалось распознать
+
+Валюты: UZS (по умолчанию), RUB, USD.
+
+Категории расходов:
+"Еда и рестораны", "Транспорт", "Коммуналка и связь", "Покупки",
+"Развлечения", "Здоровье", "Образование", "Одежда и обувь",
+"Красота и уход", "Спорт", "Дом и ремонт", "Путешествия", "Прочее"
+
+Категории доходов:
+"Зарплата", "Фриланс", "Подарок", "Инвестиции", "Прочее"
+
+Сегодняшняя дата: {today}
+
+Верни ТОЛЬКО валидный JSON без пояснений:
+
+Для expense/income:
+{{"type":"expense"|"income","amount":число,"currency":"UZS"|"RUB"|"USD","category":"...","description":"краткое описание","source":"(только для income)","date":"YYYY-MM-DD"}}
+
+Для debt_gave / debt_received:
+{{"type":"debt_gave"|"debt_received","amount":число,"currency":"UZS"|"RUB"|"USD","person_name":"имя","due_date":"YYYY-MM-DD или null","description":"описание"}}
+
+Для unknown:
+{{"type":"unknown","message":"что именно непонятно"}}"""
+
+
+def _sanitize_input(text: str) -> str:
+    """
+    Обрезает и очищает входной текст перед передачей в Claude.
+    Не удаляет содержимое — только ограничивает длину.
+    """
+    return text[:_MAX_INPUT_LEN]
+
+
+def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
+    """
+    Валидирует ответ Claude — защита от prompt injection,
+    при котором модель возвращает поддельные финансовые данные.
+    """
+    op_type = data.get("type", "unknown")
+
+    # Неизвестный тип — сбрасываем в unknown
+    if op_type not in _VALID_TYPES:
+        return {"type": "unknown", "message": "Неизвестный тип операции"}
+
+    if op_type in ("expense", "income"):
+        amount = data.get("amount")
+        # amount должен быть числом в допустимом диапазоне
+        if not isinstance(amount, (int, float)) or amount <= 0 or amount > _MAX_AMOUNT:
+            return {"type": "unknown", "message": "Некорректная сумма"}
+
+        currency = data.get("currency", "UZS")
+        if currency not in _VALID_CURRENCIES:
+            data["currency"] = "UZS"
+
+        # Обрезаем строковые поля
+        if "category" in data and data["category"]:
+            data["category"] = str(data["category"])[:100]
+        if "description" in data and data["description"]:
+            data["description"] = str(data["description"])[:300]
+
+    elif op_type in ("debt_gave", "debt_received"):
+        amount = data.get("amount")
+        if not isinstance(amount, (int, float)) or amount <= 0 or amount > _MAX_AMOUNT:
+            return {"type": "unknown", "message": "Некорректная сумма долга"}
+
+        person = data.get("person_name", "")
+        if not person or not isinstance(person, str):
+            return {"type": "unknown", "message": "Не указано имя человека"}
+        data["person_name"] = person[:200]
+
+    return data
+
+
+async def parse_text(text: str) -> dict:
+    """Парсит текст пользователя через Claude и возвращает структурированные данные."""
+    # Защита от prompt injection через длинный текст
+    text = _sanitize_input(text)
+
+    today = now_tashkent().strftime("%Y-%m-%d")
+    prompt = SYSTEM_PROMPT.format(today=today)
+
+    response = await client.messages.create(
+        model="claude-haiku-4-5-20251001",
+        max_tokens=512,
+        system=prompt,
+        messages=[{"role": "user", "content": text}],
+    )
+
+    raw = response.content[0].text.strip()
+
+    # Убираем markdown-блоки если модель их добавила
+    if raw.startswith("```"):
+        raw = raw.split("```")[1]
+        if raw.startswith("json"):
+            raw = raw[4:]
+        raw = raw.strip()
+
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"type": "unknown", "message": "Не удалось распознать операцию"}
+
+    # Валидируем ответ модели — ключевая защита от prompt injection
+    return _validate_parsed(parsed)
+
+
+def format_confirmation_text(parsed: dict) -> str:
+    """Форматирует карточку подтверждения для отправки пользователю."""
+    op_type = parsed.get("type")
+    amount = parsed.get("amount", 0)
+    currency = parsed.get("currency", "UZS")
+    amount_str = f"{amount:,.0f} {currency}"
+
+    if op_type == "expense":
+        category = parsed.get("category", "Прочее")
+        description = parsed.get("description", "")
+        date = parsed.get("date", now_tashkent().strftime("%Y-%m-%d"))
+        return (
+            f"📤 <b>Расход распознан:</b>\n\n"
+            f"💰 Сумма: <b>{amount_str}</b>\n"
+            f"🏷 Категория: <b>{category}</b>\n"
+            f"📝 Описание: {description}\n"
+            f"📅 Дата: {date}"
+        )
+    elif op_type == "income":
+        source = parsed.get("source", "")
+        description = parsed.get("description", "")
+        date = parsed.get("date", now_tashkent().strftime("%Y-%m-%d"))
+        return (
+            f"📥 <b>Доход распознан:</b>\n\n"
+            f"💰 Сумма: <b>{amount_str}</b>\n"
+            f"🏦 Источник: {source or description}\n"
+            f"📅 Дата: {date}"
+        )
+    elif op_type in ("debt_gave", "debt_received"):
+        person = parsed.get("person_name", "?")
+        due_date = parsed.get("due_date")
+        arrow = "👤 Мне должен" if op_type == "debt_gave" else "👤 Я должен"
+        due_str = f"\n📅 Срок: {due_date}" if due_date else ""
+        return (
+            f"🤝 <b>Долг распознан:</b>\n\n"
+            f"{arrow}: <b>{person}</b>\n"
+            f"💰 Сумма: <b>{amount_str}</b>"
+            f"{due_str}"
+        )
+    else:
+        return "❓ Не удалось распознать операцию"
