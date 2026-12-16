@@ -9,16 +9,28 @@
 строка [prompt not saved: redaction error]. Промпт хук не блокирует: что бы
 ни случилось, печатает "{}" и выходит с кодом 0.
 
-Вручную:  echo '{"prompt":"hello"}' | python3 scripts/log_prompt.py claude
+Отчёт субагента и уведомление о фоновой задаче — не промпты, хотя Claude Code
+присылает их в том же поле, одни или склеенными с промптом. Хук их вырезает
+(drop_service_blocks), остальное пишет как промпт, а если ничего не осталось — не пишет.
+
+Вручную (запись уйдёт во временную папку, а не в ai-log/raw/ репо):
+  echo '{"prompt":"hello"}' | CLAUDE_PROJECT_DIR="$(mktemp -d)" python3 scripts/log_prompt.py claude
 """
 import datetime
 import json
 import os
 import sys
+from typing import List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 REDACTION_ERROR = "[prompt not saved: redaction error]"
+# Открывающий тег -> (закрывающий тег, строка-пометка, без которой блок — промпт).
+# Сообщение другой сессии приходит в <agent-message> без пометки отчёта: его пишем.
+SERVICE_BLOCKS = {
+    "<agent-message from=": ("</agent-message>", "[Subagent hand-back]"),
+    "<task-notification>": ("</task-notification>", None),
+}
 
 
 def repo_root() -> str:
@@ -40,6 +52,39 @@ def clean(prompt: str) -> str:
         return REDACTION_ERROR
 
 
+def service_block_end(lines: List[str], start: int) -> Optional[int]:
+    """Номер строки закрывающего тега, если с lines[start] начинается служебный блок, иначе None.
+
+    Теги узнаём только в начале строки: тег внутри строки текста — часть промпта, а строки
+    отчёта идут с отступом, поэтому </agent-message> из текста отчёта блок не закрывает.
+    """
+    for opening, (closing, marker) in SERVICE_BLOCKS.items():
+        if not lines[start].startswith(opening):
+            continue
+        for end in range(start + 1, len(lines)):
+            if lines[end].rstrip() == closing:
+                body = lines[start + 1:end]
+                if marker and not any(line.startswith(marker) for line in body):
+                    return None
+                return end
+        return None  # блок не закрыт: не наш формат, пишем как есть
+    return None
+
+
+def drop_service_blocks(prompt: str) -> str:
+    """Промпт без служебных блоков; пустая строка, если, кроме них, ничего не было."""
+    lines = prompt.split("\n")  # не splitlines(): оставшийся текст склеиваем обратно байт в байт
+    kept, i = [], 0
+    while i < len(lines):
+        end = service_block_end(lines, i)
+        if end is None:
+            kept.append(lines[i])
+            i += 1
+        else:
+            i = end + 1
+    return "\n".join(kept).strip()
+
+
 def main() -> None:
     tool = sys.argv[1] if len(sys.argv) > 1 else "unknown"
     try:
@@ -47,7 +92,7 @@ def main() -> None:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
     except json.JSONDecodeError:
         data = {}
-    prompt = (data.get("prompt") or "").strip()
+    prompt = drop_service_blocks((data.get("prompt") or "").strip())
     if not prompt:
         return
     prompt = clean(prompt)
