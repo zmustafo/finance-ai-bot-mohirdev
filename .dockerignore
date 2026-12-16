@@ -1,0 +1,10 @@
+# Dockerfile копирует проект целиком (COPY . .): секреты и локальный мусор в образ не берём
+.env
+.env.*
+.git
+.venv
+.claude
+**/node_modules
+**/__pycache__
+mini_app/dist
+*.log

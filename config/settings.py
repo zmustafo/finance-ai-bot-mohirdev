@@ -1,0 +1,52 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Telegram
+    bot_token: str
+    owner_telegram_id: int
+
+    # AI
+    anthropic_api_key: str
+    openai_api_key: str = ""            # Whisper (не используется)
+    google_credentials_json: str = ""   # Google STT (не используется)
+    yandex_stt_api_key: str = ""        # Yandex SpeechKit — uz-UZ + ru-RU
+
+    # Database
+    database_url: str
+
+    # App
+    webhook_url: str = ""
+    webhook_secret: str = ""  # ОБЯЗАТЕЛЬНО задать в переменных окружения — не оставлять пустым!
+    app_host: str = "0.0.0.0"
+    app_port: int = 8000
+    # КРИТИЧНО: в production обязательно выставить DEBUG=false в переменных окружения Railway/Docker.
+    # При debug=True и отсутствии X-Telegram-Init-Data сервер работает без авторизации.
+    debug: bool = False
+    # Ключ шифрования колонок БД (Fernet/AES-128).
+    # Генерация: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # КРИТИЧНО: если потерять этот ключ — зашифрованные данные нечитаемы!
+    # Храни только в Railway Variables, никогда в коде или репозитории.
+    mini_app_url: str = ""
+    db_encryption_key: str = ""
+
+    # Admin panel credentials (задать в Railway Variables)
+    admin_username: str = "admin"
+    admin_password: str = ""   # ОБЯЗАТЕЛЬНО задать в Railway — пустой = панель отключена
+    admin_jwt_secret: str = "" # Случайная строка для подписи JWT токенов
+    # Секретный slug URL: панель будет на /admin-{slug} вместо /admin
+    # Генерация: python -c "import secrets; print(secrets.token_urlsafe(12))"
+    # НИКОМУ не сообщать этот slug!
+    admin_slug: str = ""
+    # IP whitelist через запятую. Пусто = только JWT защита без IP фильтрации
+    # Пример: ADMIN_ALLOWED_IPS=203.0.113.10,203.0.113.11
+    admin_allowed_ips: str = ""
+
+
+settings = Settings()
