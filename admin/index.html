@@ -1,0 +1,1630 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Finance AI · Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#07090f;--surface:#111827;--surface2:#1a2236;--surface3:#222e45;
+  --border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);
+  --accent:#5b6efe;--accent2:#7c8ffe;--green:#00d4aa;--red:#ff4757;--gold:#ffb300;--pink:#ff6b9d;
+  --text:#fff;--text2:rgba(255,255,255,.6);--text3:rgba(255,255,255,.3);
+  --r:14px;--r2:20px;--sidebar:240px;
+}
+[data-theme=light]{
+  --bg:#f0f2f8;--surface:#fff;--surface2:#f0f2f8;--surface3:#e4e7ef;
+  --border:rgba(0,0,0,.08);--border2:rgba(0,0,0,.14);
+  --text:#0d1117;--text2:rgba(0,0,0,.55);--text3:rgba(0,0,0,.3);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:14px;min-height:100vh;transition:background .3s,color .3s}
+::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px}
+
+/* Login */
+#login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
+.login-wrap{width:100%;max-width:400px}
+.login-logo{text-align:center;margin-bottom:32px}
+.logo-icon{width:72px;height:72px;border-radius:22px;background:linear-gradient(135deg,#5b6efe,#7c8ffe);display:flex;align-items:center;justify-content:center;font-size:34px;margin:0 auto 16px}
+.login-logo h1{font-size:24px;font-weight:700}
+.login-logo p{color:var(--text2);font-size:13px;margin-top:4px}
+.login-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);padding:32px}
+.field{margin-bottom:18px}
+.field label{display:block;font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:7px}
+.field input{width:100%;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);color:var(--text);font-size:15px;outline:none;transition:border-color .2s}
+.field input:focus{border-color:var(--accent)}
+.btn-primary{width:100%;padding:14px;border-radius:var(--r);border:none;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:15px;font-weight:600;cursor:pointer;transition:opacity .2s}
+.btn-primary:hover{opacity:.9}.btn-primary:disabled{opacity:.4;cursor:not-allowed}
+.spinner-sm{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite;vertical-align:middle;margin-right:6px}
+.err-msg{color:var(--red);font-size:13px;text-align:center;min-height:20px;margin-top:10px}
+
+/* App shell */
+#app-screen{display:none}
+.sidebar{position:fixed;top:0;left:0;width:var(--sidebar);height:100vh;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;z-index:200;transition:transform .3s}
+.sidebar-logo{padding:18px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border)}
+.logo-mini{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+.logo-text{font-size:14px;font-weight:700}.logo-text span{color:var(--accent)}
+.sidebar-nav{flex:1;padding:10px 0;overflow-y:auto}
+.nav-sec{padding:5px 16px 3px;font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;margin-top:6px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:9px 16px;cursor:pointer;transition:background .15s;font-size:13px;color:var(--text2);position:relative}
+.nav-item:hover{background:var(--surface2);color:var(--text)}
+.nav-item.active{color:var(--accent);font-weight:500}
+.nav-item.active::before{content:'';position:absolute;left:0;top:20%;bottom:20%;width:3px;background:var(--accent);border-radius:0 3px 3px 0}
+.nav-item .ni{font-size:16px;width:20px;text-align:center;flex-shrink:0}
+.nav-badge{margin-left:auto;font-size:10px;background:var(--red);color:#fff;padding:1px 6px;border-radius:10px;animation:pulse-badge 2s ease-in-out infinite}
+@keyframes pulse-badge{0%,100%{opacity:1}50%{opacity:.6}}
+.sidebar-bottom{padding:14px;border-top:1px solid var(--border)}
+.sidebar-user{display:flex;align-items:center;gap:9px;margin-bottom:10px}
+.s-avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--green));display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;flex-shrink:0}
+.s-name{font-size:13px;font-weight:500}.s-role{font-size:11px;color:var(--text3)}
+.btn-logout{width:100%;padding:8px;background:none;border:1px solid var(--border);border-radius:var(--r);color:var(--text3);cursor:pointer;font-size:12px;transition:all .2s}
+.btn-logout:hover{border-color:var(--red);color:var(--red)}
+
+.main-content{margin-left:var(--sidebar);min-height:100vh}
+.topbar{display:flex;align-items:center;gap:10px;padding:14px 24px;border-bottom:1px solid var(--border);background:var(--surface);position:sticky;top:0;z-index:100}
+.topbar-title{font-size:15px;font-weight:600;flex:1}
+.topbar-actions{display:flex;align-items:center;gap:7px}
+.period-tabs{display:flex;background:var(--surface2);border-radius:var(--r);padding:3px;gap:2px}
+.ptab{padding:5px 11px;border-radius:10px;border:none;background:none;color:var(--text3);font-size:12px;cursor:pointer;transition:all .2s;font-weight:500}
+.ptab.active{background:var(--accent);color:#fff}
+.btn-icon{width:32px;height:32px;border-radius:9px;background:var(--surface2);border:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:15px;transition:background .2s}
+.btn-icon:hover{background:var(--surface3)}
+
+/* Live indicator */
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse-live 2s ease-in-out infinite;margin-right:6px}
+@keyframes pulse-live{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.6;transform:scale(.85)}}
+.live-badge{display:inline-flex;align-items:center;background:rgba(0,212,170,.12);border:1px solid rgba(0,212,170,.25);border-radius:20px;padding:3px 10px;font-size:11px;color:var(--green);font-weight:600}
+
+.page{padding:22px;display:none}
+.page.active{display:block}
+
+/* KPI */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:12px;margin-bottom:20px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);padding:18px;position:relative;overflow:hidden;transition:transform .2s,border-color .2s;cursor:default}
+.kpi:hover{transform:translateY(-2px);border-color:var(--border2)}
+.kpi::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;border-radius:var(--r2) var(--r2) 0 0}
+.kpi.c-blue::before{background:linear-gradient(90deg,#5b6efe,#7c8ffe)}
+.kpi.c-green::before{background:linear-gradient(90deg,#00d4aa,#00b894)}
+.kpi.c-red::before{background:linear-gradient(90deg,#ff4757,#ff6b6b)}
+.kpi.c-gold::before{background:linear-gradient(90deg,#ffb300,#ffd700)}
+.kpi.c-pink::before{background:linear-gradient(90deg,#ff6b9d,#ff8fb5)}
+.kpi-ico{font-size:22px;margin-bottom:8px}
+.kpi-lbl{font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}
+.kpi-val{font-size:28px;font-weight:800;letter-spacing:-1px;line-height:1}
+.kpi-sub{font-size:12px;color:var(--text2);margin-top:5px}
+.kpi-chg{font-size:11px;font-weight:600;padding:2px 6px;border-radius:8px;margin-left:4px}
+.kpi-chg.up{background:rgba(0,212,170,.12);color:var(--green)}
+.kpi-chg.dn{background:rgba(255,71,87,.12);color:var(--red)}
+.kpi.c-blue .kpi-val{color:#7c8ffe}
+.kpi.c-green .kpi-val{color:var(--green)}
+.kpi.c-red .kpi-val{color:var(--red)}
+.kpi.c-gold .kpi-val{color:var(--gold)}
+.kpi.c-pink .kpi-val{color:var(--pink)}
+
+/* Cards & charts */
+.grid{display:grid;gap:14px;margin-bottom:18px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr 1fr}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);padding:18px}
+.card-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.card-ttl{font-size:13px;font-weight:600}
+.card-sub{font-size:11px;color:var(--text3)}
+.chart-wrap canvas{max-height:210px}
+
+/* Funnel & module bars */
+.funnel{display:flex;flex-direction:column;gap:9px}
+.f-row{display:flex;align-items:center;gap:9px}
+.f-lbl{width:160px;font-size:12px;color:var(--text2);flex-shrink:0}
+.f-bg{flex:1;background:var(--surface2);border-radius:6px;height:7px;overflow:hidden}
+.f-bar{height:7px;border-radius:6px;transition:width 1s ease}
+.f-val{width:36px;text-align:right;font-size:12px;font-weight:600}
+.mod-row{display:flex;align-items:center;gap:9px;margin-bottom:9px}
+.mod-nm{width:130px;font-size:12px;color:var(--text2);flex-shrink:0}
+.mod-bg{flex:1;background:var(--surface2);border-radius:5px;height:6px;overflow:hidden}
+.mod-bar{height:6px;border-radius:5px;background:var(--accent);transition:width 1s ease}
+.mod-pct{width:34px;text-align:right;font-size:12px;font-weight:600}
+.mod-cnt{width:46px;text-align:right;font-size:11px;color:var(--text3)}
+
+/* Live feed */
+.live-wrap{display:grid;grid-template-columns:1fr 320px;gap:14px;margin-bottom:18px}
+.feed-list{display:flex;flex-direction:column;gap:0;max-height:380px;overflow-y:auto}
+.feed-item{display:flex;align-items:flex-start;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);animation:slideInFeed .3s ease both}
+@keyframes slideInFeed{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:translateX(0)}}
+.feed-item:last-child{border-bottom:none}
+.feed-ico{font-size:18px;flex-shrink:0;margin-top:1px}
+.feed-body{flex:1;min-width:0}
+.feed-name{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feed-desc{font-size:11px;color:var(--text3);margin-top:2px}
+.feed-time{font-size:11px;color:var(--text3);flex-shrink:0}
+.empty-feed{text-align:center;padding:40px 20px;color:var(--text3);font-size:13px}
+
+/* Online users panel */
+.online-panel{}
+.online-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.online-count{font-size:28px;font-weight:800;color:var(--green)}
+.online-list{display:flex;flex-direction:column;gap:8px;max-height:330px;overflow-y:auto}
+.online-user{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--surface2);border-radius:var(--r);cursor:pointer;transition:background .15s}
+.online-user:hover{background:var(--surface3)}
+.ou-avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--green));display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0;position:relative}
+.ou-avatar::after{content:'';position:absolute;bottom:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:var(--green);border:2px solid var(--surface2)}
+.ou-name{font-size:13px;font-weight:500;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ou-src{font-size:10px;color:var(--text3)}
+
+/* Online dot in table */
+.online-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:5px;animation:pulse-live 2s ease-in-out infinite}
+
+/* Heatmap */
+.heatmap{display:grid;grid-template-columns:repeat(24,1fr);gap:3px}
+.hm-cell{aspect-ratio:1;border-radius:4px;background:var(--surface2);position:relative;cursor:default}
+.hm-cell[title]:hover::after{content:attr(title);position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);background:var(--surface3);border:1px solid var(--border2);border-radius:8px;padding:4px 8px;font-size:11px;white-space:nowrap;z-index:10;pointer-events:none}
+.hm-labels{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;margin-top:4px}
+.hm-lbl{text-align:center;font-size:9px;color:var(--text3)}
+
+/* Table */
+.search-bar{margin-bottom:12px}
+.search-input{width:100%;padding:9px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);color:var(--text);font-size:13px;outline:none;transition:border-color .2s}
+.search-input:focus{border-color:var(--accent)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:660px}
+th{text-align:left;padding:8px 10px;color:var(--text3);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.03);vertical-align:middle}
+[data-theme=light] td{border-bottom:1px solid rgba(0,0,0,.04)}
+tr:hover td{background:var(--surface2);cursor:pointer}
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:500;white-space:nowrap}
+.badge.green{background:rgba(0,212,170,.12);color:var(--green)}
+.badge.red{background:rgba(255,71,87,.12);color:var(--red)}
+.badge.gray{background:var(--surface2);color:var(--text3)}
+.badge.blue{background:rgba(91,110,254,.12);color:var(--accent)}
+.mod-tags{display:flex;flex-wrap:wrap;gap:3px}
+.mod-tag{background:var(--surface3);border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:10px;color:var(--text3)}
+.pagination{display:flex;align-items:center;gap:10px;margin-top:12px;justify-content:flex-end}
+.pag-btn{padding:6px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);color:var(--text);cursor:pointer;font-size:12px}
+.pag-btn:hover{border-color:var(--accent)}.pag-btn:disabled{opacity:.35;cursor:not-allowed}
+.pag-info{font-size:12px;color:var(--text2)}
+
+/* Modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);z-index:500;display:none;align-items:center;justify-content:center;padding:20px}
+.modal-overlay.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);width:100%;max-width:580px;max-height:90vh;overflow-y:auto}
+.modal-hdr{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--surface)}
+.modal-close{width:30px;height:30px;border-radius:9px;background:var(--surface2);border:none;cursor:pointer;font-size:17px;display:flex;align-items:center;justify-content:center;color:var(--text2)}
+.modal-body{padding:18px}
+.d-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+.d-item{background:var(--surface2);border-radius:var(--r);padding:12px}
+.d-lbl{font-size:11px;color:var(--text3);margin-bottom:4px}
+.d-val{font-size:18px;font-weight:700}
+.act-grid{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin-top:6px}
+.act-cell{aspect-ratio:1;border-radius:3px;background:var(--surface2)}
+
+/* Session history table */
+.sess-hist{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+.sess-hist th{text-align:left;padding:6px 8px;color:var(--text3);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border)}
+.sess-hist td{padding:7px 8px;border-bottom:1px solid rgba(255,255,255,.03);vertical-align:middle}
+[data-theme=light] .sess-hist td{border-bottom:1px solid rgba(0,0,0,.04)}
+.sess-hist tr:hover td{background:var(--surface3)}
+.sess-dur{font-weight:700;color:var(--accent)}
+.sess-active-row td{background:rgba(0,212,170,.05)}
+.sess-active-badge{display:inline-flex;align-items:center;gap:3px;color:var(--green);font-weight:600;font-size:11px}
+.spinner{width:26px;height:26px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Animations */
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.fade-up{animation:fadeUp .35s ease both}
+
+/* Mobile */
+.hamburger{display:none;position:fixed;top:11px;left:11px;z-index:300;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:7px 10px;cursor:pointer;font-size:17px;line-height:1}
+.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:150}
+@media(max-width:900px){
+  :root{--sidebar:260px}
+  .sidebar{transform:translateX(-100%)}.sidebar.open{transform:translateX(0)}
+  .main-content{margin-left:0}.hamburger{display:flex}.overlay.open{display:block}
+  .g2,.g3,.live-wrap{grid-template-columns:1fr}
+  .kpi-grid{grid-template-columns:repeat(2,1fr)}
+  .topbar{padding:12px 16px;padding-left:52px}.page{padding:14px}
+  .d-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="login-screen">
+<div class="login-wrap">
+  <div class="login-logo">
+    <div class="logo-icon">💎</div>
+    <h1>Finance AI Admin</h1>
+    <p>Analytics & Business Intelligence</p>
+  </div>
+  <div class="login-card">
+    <div class="field"><label>Логин</label><input id="l-u" type="text" placeholder="admin" autocomplete="username"></div>
+    <div class="field"><label>Пароль</label><input id="l-p" type="password" placeholder="••••••••" autocomplete="current-password"></div>
+    <button class="btn-primary" id="l-btn" onclick="doLogin()">Войти в панель</button>
+    <div class="err-msg" id="l-err"></div>
+  </div>
+</div>
+</div>
+
+<!-- App -->
+<div id="app-screen">
+<button class="hamburger" onclick="toggleSB()">☰</button>
+<div class="overlay" id="overlay" onclick="closeSB()"></div>
+
+<div class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-mini">💎</div>
+    <div class="logo-text">Finance <span>AI</span></div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-sec">Аналитика</div>
+    <div class="nav-item active" data-page="dashboard" onclick="showPage('dashboard')"><span class="ni">📊</span>Дашборд</div>
+    <div class="nav-item" data-page="live" onclick="showPage('live')"><span class="ni">🔴</span>Прямой эфир<span class="nav-badge" id="online-badge">0</span></div>
+    <div class="nav-item" data-page="sessions" onclick="showPage('sessions')"><span class="ni">⏱</span>Сессии</div>
+    <div class="nav-item" data-page="activity" onclick="showPage('activity')"><span class="ni">📈</span>Активность</div>
+    <div class="nav-sec">Данные</div>
+    <div class="nav-item" data-page="users" onclick="showPage('users')"><span class="ni">👥</span>Пользователи</div>
+    <div class="nav-item" data-page="modules" onclick="showPage('modules')"><span class="ni">🧩</span>Модули</div>
+    <div class="nav-sec">Маркетинг</div>
+    <div class="nav-item" data-page="broadcast" onclick="showPage('broadcast')"><span class="ni">📢</span>Рассылки</div>
+  </nav>
+  <div class="sidebar-bottom">
+    <div class="sidebar-user">
+      <div class="s-avatar" id="sb-av">A</div>
+      <div><div class="s-name" id="sb-nm">Admin</div><div class="s-role">Super Admin</div></div>
+    </div>
+    <button class="btn-logout" onclick="doLogout()">↩ Выйти</button>
+  </div>
+</div>
+
+<div class="main-content">
+  <div class="topbar">
+    <div class="topbar-title" id="page-title">Дашборд</div>
+    <div class="topbar-actions">
+      <div class="period-tabs">
+        <button class="ptab" data-p="7" onclick="setPeriod(7)">7 дн</button>
+        <button class="ptab active" data-p="30" onclick="setPeriod(30)">30 дн</button>
+        <button class="ptab" data-p="90" onclick="setPeriod(90)">90 дн</button>
+      </div>
+      <button class="btn-icon" onclick="toggleTheme()" id="theme-btn">🌙</button>
+      <button class="btn-icon" onclick="hardRefresh()" title="Обновить">🔄</button>
+    </div>
+  </div>
+
+  <!-- Dashboard -->
+  <div class="page active" id="page-dashboard">
+    <div class="kpi-grid" id="kpi-cards"><div class="loader-wrap"><div class="spinner"></div></div></div>
+    <div class="grid g2">
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Воронка пользователей</div></div><div class="funnel" id="funnel-ch"></div></div>
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Топ модули</div><div class="card-sub" id="mod-sub"></div></div><div id="mod-bars"></div></div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Новые пользователи</div></div><div class="chart-wrap"><canvas id="ch-new-users"></canvas></div></div>
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Транзакции по дням</div></div><div class="chart-wrap"><canvas id="ch-tx-days"></canvas></div></div>
+    </div>
+  </div>
+
+  <!-- Live -->
+  <div class="page" id="page-live">
+    <div class="live-wrap">
+      <div class="card">
+        <div class="card-hdr">
+          <div class="card-ttl">Лента событий <span class="live-badge"><span class="live-dot"></span>LIVE</span></div>
+          <div class="card-sub" id="feed-last-upd"></div>
+        </div>
+        <div class="feed-list" id="feed-list"><div class="empty-feed">Ожидаем события...</div></div>
+      </div>
+      <div class="card online-panel">
+        <div class="card-hdr">
+          <div class="card-ttl">Онлайн сейчас</div>
+          <div class="online-count" id="online-count">0</div>
+        </div>
+        <div class="online-list" id="online-list"><div class="empty-feed">Никого нет онлайн</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sessions -->
+  <div class="page" id="page-sessions">
+    <div class="kpi-grid" id="sess-kpi"></div>
+    <div class="grid g2">
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Часы активности (UTC+5)</div><div class="card-sub">тепловая карта</div></div><div class="heatmap" id="hm-cells"></div><div class="hm-labels" id="hm-labels"></div></div>
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Сессии по дням</div></div><div class="chart-wrap"><canvas id="ch-sess-days"></canvas></div></div>
+    </div>
+    <div class="card"><div class="card-hdr"><div class="card-ttl">Топ пользователи по времени</div></div>
+      <table><thead><tr><th>#</th><th>Пользователь</th><th>Сессий</th><th>Минут</th><th>Среднее</th></tr></thead><tbody id="sess-top"></tbody></table>
+    </div>
+  </div>
+
+  <!-- Activity -->
+  <div class="page" id="page-activity">
+    <div class="grid"><div class="card"><div class="card-hdr"><div class="card-ttl">AI сообщения</div></div><div class="chart-wrap"><canvas id="ch-ai"></canvas></div></div></div>
+    <div class="grid g2">
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Зарег. vs Незавершённые</div></div><div class="chart-wrap"><canvas id="ch-reg-pie"></canvas></div></div>
+      <div class="card"><div class="card-hdr"><div class="card-ttl">Языки</div></div><div class="chart-wrap"><canvas id="ch-lang-pie"></canvas></div></div>
+    </div>
+  </div>
+
+  <!-- Users -->
+  <div class="page" id="page-users">
+    <div class="card">
+      <div class="search-bar"><input class="search-input" id="u-search" placeholder="🔍 Имя, @username или Telegram ID..." oninput="searchDebounce()"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Пользователь</th><th>Статус</th><th>Яз</th><th>Транзак.</th><th>AI чат</th><th>Модули</th><th>Активность</th></tr></thead>
+          <tbody id="u-tbody"></tbody>
+        </table>
+      </div>
+      <div class="pagination">
+        <span class="pag-info" id="u-pag-info"></span>
+        <button class="pag-btn" id="u-prev" onclick="usersPage(-1)">← Пред</button>
+        <button class="pag-btn" id="u-next" onclick="usersPage(1)">След →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modules -->
+  <div class="page" id="page-modules">
+    <div class="kpi-grid" id="mod-kpi"></div>
+    <div class="card"><div class="card-hdr"><div class="card-ttl">Использование модулей</div><div class="card-sub">% от зарегистрированных</div></div><div id="mod-detail"></div></div>
+  </div>
+
+  <!-- Broadcast -->
+  <div class="page" id="page-broadcast">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">
+      <div>
+        <div style="font-size:17px;font-weight:700">📢 Рассылки</div>
+        <div style="font-size:12px;color:var(--text3);margin-top:3px">Отправка сообщений пользователям через Telegram</div>
+      </div>
+      <button onclick="openCreateBroadcast()" style="background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:none;border-radius:var(--r);padding:9px 18px;font-size:13px;font-weight:600;cursor:pointer">+ Создать рассылку</button>
+    </div>
+    <div id="bc-list"><div class="card"><div style="text-align:center;padding:40px;color:var(--text3)"><div class="spinner" style="margin:0 auto 12px"></div>Загрузка...</div></div></div>
+  </div>
+</div>
+</div>
+
+<!-- User modal -->
+<div class="modal-overlay" id="user-modal" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div><div style="font-size:15px;font-weight:700;display:flex;align-items:center;gap:6px" id="m-name">—</div><div style="font-size:12px;color:var(--text3);margin-top:2px" id="m-uid">—</div></div>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="m-body"><div class="loader-wrap"><div class="spinner"></div></div></div>
+  </div>
+</div>
+<!-- Broadcast send preview modal -->
+<div class="modal-overlay" id="bc-send-modal" onclick="if(event.target===this)document.getElementById('bc-send-modal').classList.remove('open')">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-hdr">
+      <div style="font-size:15px;font-weight:700">🚀 Запустить рассылку</div>
+      <button class="modal-close" onclick="document.getElementById('bc-send-modal').classList.remove('open')">✕</button>
+    </div>
+    <div class="modal-body" id="bc-send-body"></div>
+  </div>
+</div>
+
+<!-- Broadcast create modal -->
+<div class="modal-overlay" id="bc-create-modal" onclick="if(event.target===this)closeBcModal()">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div style="font-size:15px;font-weight:700">📢 Новая рассылка</div>
+      <button class="modal-close" onclick="closeBcModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label>Название (только для вас)</label><input id="bc-form-title" type="text" placeholder="Например: Обновление v2.0" style="width:100%"></div>
+
+      <!-- Вкладки языков -->
+      <div style="display:flex;gap:6px;margin-bottom:14px">
+        <button id="bc-tab-ru-btn" onclick="switchBcLangTab('ru')"
+          style="flex:1;padding:9px;border-radius:10px;border:2px solid var(--accent);background:var(--accent);color:#fff;font-weight:700;font-size:13px;cursor:pointer">
+          🇷🇺 Русский
+        </button>
+        <button id="bc-tab-uz-btn" onclick="switchBcLangTab('uz')"
+          style="flex:1;padding:9px;border-radius:10px;border:2px solid var(--border);background:var(--surface2);color:var(--text3);font-weight:600;font-size:13px;cursor:pointer">
+          🇺🇿 O'zbekcha
+        </button>
+      </div>
+
+      <!-- RU блок -->
+      <div id="bc-tab-ru">
+        <div class="field">
+          <label>Текст 🇷🇺 (HTML: &lt;b&gt;, &lt;i&gt;, &lt;a href=""&gt;)</label>
+          <textarea id="bc-form-text" oninput="updateBcPreview()" placeholder="Привет! 🎉 Мы выпустили новое обновление..." rows="4"
+            style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:12px;color:var(--text);font-size:14px;resize:vertical;font-family:inherit;outline:none"></textarea>
+        </div>
+        <div class="field">
+          <label>Фото 🇷🇺 (необязательно)</label>
+          <div id="bc-photo-drop-ru" onclick="document.getElementById('bc-photo-input-ru').click()"
+            ondragover="event.preventDefault();this.style.borderColor='var(--accent)'"
+            ondragleave="this.style.borderColor='var(--border)'"
+            ondrop="handleBcPhotoDrop(event,'ru')"
+            style="border:2px dashed var(--border);border-radius:var(--r);padding:14px;text-align:center;cursor:pointer;font-size:13px;color:var(--text3)">
+            📎 Перетащите фото или нажмите для выбора
+          </div>
+          <input id="bc-photo-input-ru" type="file" accept="image/*" style="display:none" onchange="handleBcPhotoFile(event,'ru')">
+          <input id="bc-form-photo" type="text" placeholder="или URL https://..." oninput="updateBcPreview()"
+            style="width:100%;margin-top:8px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:10px 14px;color:var(--text);font-size:13px;outline:none">
+        </div>
+      </div>
+
+      <!-- UZ блок -->
+      <div id="bc-tab-uz" style="display:none">
+        <div style="background:rgba(91,110,254,0.08);border:1px solid rgba(91,110,254,0.2);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:var(--text2)">
+          💡 Если не заполнить — узбекским пользователям придёт русская версия
+        </div>
+        <div class="field">
+          <label>Matn 🇺🇿 (HTML: &lt;b&gt;, &lt;i&gt;, &lt;a href=""&gt;)</label>
+          <textarea id="bc-form-text-uz" oninput="updateBcPreview()" placeholder="Salom! 🎉 Yangi yangilanishimizni chiqardik..." rows="4"
+            style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:12px;color:var(--text);font-size:14px;resize:vertical;font-family:inherit;outline:none"></textarea>
+        </div>
+        <div class="field">
+          <label>Rasm 🇺🇿 (ixtiyoriy — bo'sh qolsa RU rasm ishlatiladi)</label>
+          <div id="bc-photo-drop-uz" onclick="document.getElementById('bc-photo-input-uz').click()"
+            ondragover="event.preventDefault();this.style.borderColor='var(--accent)'"
+            ondragleave="this.style.borderColor='var(--border)'"
+            ondrop="handleBcPhotoDrop(event,'uz')"
+            style="border:2px dashed var(--border);border-radius:var(--r);padding:14px;text-align:center;cursor:pointer;font-size:13px;color:var(--text3)">
+            📎 Rasm tanlang yoki bu yerga tashlang
+          </div>
+          <input id="bc-photo-input-uz" type="file" accept="image/*" style="display:none" onchange="handleBcPhotoFile(event,'uz')">
+          <input id="bc-form-photo-uz" type="text" placeholder="yoki URL kiriting https://..." oninput="updateBcPreview()"
+            style="width:100%;margin-top:8px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:10px 14px;color:var(--text);font-size:13px;outline:none">
+        </div>
+      </div>
+
+      <!-- Предпросмотр -->
+      <div id="bc-preview-wrap" style="display:none;margin-bottom:14px">
+        <div style="font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">
+          Предпросмотр · <span id="bc-preview-lang-label">🇷🇺 RU</span>
+        </div>
+        <div style="background:var(--surface2);border-radius:var(--r);padding:14px;border-left:3px solid var(--accent)">
+          <img id="bc-preview-img" style="width:100%;border-radius:9px;margin-bottom:10px;display:none;max-height:180px;object-fit:cover">
+          <div id="bc-preview-text" style="font-size:14px;line-height:1.5;white-space:pre-wrap"></div>
+        </div>
+        <div style="font-size:11px;color:var(--text3);margin-top:5px">
+          Кнопка: <b id="bc-preview-btn-label">«Открыть приложение»</b>
+        </div>
+      </div>
+
+      <!-- Аудитория -->
+      <div class="field">
+        <label>Аудитория</label>
+        <select id="bc-form-target" onchange="updateBcAudience()" style="width:100%;padding:12px 16px;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);color:var(--text);font-size:14px;outline:none">
+          <option value="all">👥 Все пользователи</option>
+          <option value="registered">✅ Зарегистрированные</option>
+          <option value="active7d">🔥 Активные за 7 дней</option>
+          <option value="active30d">📅 Активные за 30 дней</option>
+        </select>
+        <div style="font-size:12px;color:var(--accent);margin-top:6px" id="bc-audience-cnt">...</div>
+      </div>
+
+
+
+      <button id="bc-submit-btn" onclick="submitCreateBroadcast()" class="btn-primary">✅ Создать черновик</button>
+    </div>
+  </div>
+</div>
+
+<!-- Broadcast detail modal -->
+<div class="modal-overlay" id="bc-detail-modal" onclick="if(event.target===this)closeBcModal()">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div style="font-size:15px;font-weight:700">📊 Детали рассылки</div>
+      <button class="modal-close" onclick="closeBcModal()">✕</button>
+    </div>
+    <div class="modal-body" id="bc-detail-body"></div>
+  </div>
+</div>
+
+<script>
+// ── State & Config ────────────────────────────────────────────────────────────
+let TOKEN = localStorage.getItem('adm_tok')||'';
+let PERIOD = 30, _theme = localStorage.getItem('adm_theme')||'dark';
+let _charts={}, _ovData=null, _actData=null, _sessData=null;
+let _usPage=0, _usSearch='', _searchTimer;
+let _liveInterval=null, _liveRunning=false;
+let _usersInterval=null; // авто-обновление таблицы пользователей
+let _sessTimerInterval=null; // живой таймер сессий
+let _activeSessions=[]; // текущие онлайн-сессии для живого таймера
+const _ONLINE_MIN = 3; // минуты
+
+document.documentElement.setAttribute('data-theme',_theme);
+document.getElementById('theme-btn').textContent=_theme==='dark'?'☀️':'🌙';
+
+// ── API ───────────────────────────────────────────────────────────────────────
+async function api(path, opts={}) {
+  try {
+    const r = await fetch('/api/admin'+path, {...opts, headers:{'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json',...(opts.headers||{})}});
+    if (r.status===401) { doLogout(); return null; }
+    if (!r.ok) throw new Error(await r.text());
+    return r.json();
+  } catch(e) { console.error(path,e); return null; }
+}
+
+// ── Escaping ──────────────────────────────────────────────────────────────────
+// Имена, категории и тексты приходят от пользователей и ИИ — в HTML только через esc(); числа из базы — без него.
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+async function doLogin() {
+  const u=document.getElementById('l-u').value.trim(), p=document.getElementById('l-p').value;
+  const btn=document.getElementById('l-btn'), err=document.getElementById('l-err');
+  if (!u||!p) { err.textContent='Заполните все поля'; return; }
+  btn.disabled=true; btn.innerHTML='<span class="spinner-sm"></span> Вход...'; err.textContent='';
+  try {
+    const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+    if (!r.ok) { err.textContent='Неверный логин или пароль'; return; }
+    const d=await r.json();
+    TOKEN=d.token; localStorage.setItem('adm_tok',TOKEN);
+    document.getElementById('sb-nm').textContent=u;
+    document.getElementById('sb-av').textContent=u[0].toUpperCase();
+    showApp();
+  } catch(e) { err.textContent='Ошибка подключения'; }
+  finally { btn.disabled=false; btn.textContent='Войти в панель'; }
+}
+function doLogout() { TOKEN=''; localStorage.removeItem('adm_tok'); stopLive(); document.getElementById('app-screen').style.display='none'; document.getElementById('login-screen').style.display='flex'; }
+document.getElementById('l-p').addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); });
+
+// ── Theme ─────────────────────────────────────────────────────────────────────
+function toggleTheme() {
+  _theme=_theme==='dark'?'light':'dark';
+  document.documentElement.setAttribute('data-theme',_theme);
+  localStorage.setItem('adm_theme',_theme);
+  document.getElementById('theme-btn').textContent=_theme==='dark'?'☀️':'🌙';
+  Object.values(_charts).forEach(c=>{try{c.destroy()}catch{}});
+  _charts={}; _ovData=_actData=_sessData=null;
+  const p=document.querySelector('.nav-item.active')?.dataset.page;
+  if(p) loadPage(p);
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+const TITLES={dashboard:'📊 Дашборд',live:'🔴 Прямой эфир',sessions:'⏱ Сессии',activity:'📈 Активность',users:'👥 Пользователи',modules:'🧩 Модули',broadcast:'📢 Рассылки'};
+function showApp() { document.getElementById('login-screen').style.display='none'; document.getElementById('app-screen').style.display='block'; showPage('dashboard'); }
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.getElementById('page-'+name).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===name));
+  document.getElementById('page-title').textContent=TITLES[name]||name;
+  closeSB();
+  // Останавливаем авто-рефреш пользователей если ушли с их страницы
+  if (name !== 'live') stopLive();
+  if (name !== 'users') { clearInterval(_usersInterval); _usersInterval=null; }
+  if (name !== 'sessions') { clearInterval(_sessTimerInterval); _sessTimerInterval=null; }
+  loadPage(name);
+}
+async function loadPage(name) {
+  if (name==='dashboard') await loadDashboard();
+  else if (name==='sessions') await loadSessions();
+  else if (name==='activity') await loadActivity();
+  else if (name==='users') { await loadUsers(); startUsersAutoRefresh(); }
+  else if (name==='modules') await loadModules();
+  else if (name==='broadcast') await loadBroadcasts();
+  else if (name==='live') { startLive(); await loadLive(); }
+}
+function setPeriod(p) { PERIOD=p; document.querySelectorAll('.ptab').forEach(t=>t.classList.toggle('active',+t.dataset.p===p)); _ovData=_actData=_sessData=null; hardRefresh(); }
+function hardRefresh() {
+  _ovData=_actData=_sessData=null;
+  const p=document.querySelector('.nav-item.active')?.dataset.page;
+  // Для live страницы — останавливаем и перезапускаем
+  if (p === 'live') { stopLive(); }
+  if(p) loadPage(p);
+}
+function toggleSB() { document.getElementById('sidebar').classList.toggle('open'); document.getElementById('overlay').classList.toggle('open'); }
+function closeSB()   { document.getElementById('sidebar').classList.remove('open'); document.getElementById('overlay').classList.remove('open'); }
+
+// ── CountUp ───────────────────────────────────────────────────────────────────
+function animCount(el, target, dur=850) {
+  const start=performance.now();
+  const tick=now => {
+    const p=Math.min((now-start)/dur,1), ease=1-Math.pow(1-p,3);
+    el.textContent=Math.round(target*ease).toLocaleString('ru-RU');
+    if(p<1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function fmtTime(sec) {
+  if(!sec || sec < 0) return '< 1с';
+  if(sec < 60) return sec+'с';
+  if(sec < 3600) return Math.round(sec/60)+'м';
+  return (sec/3600).toFixed(1)+'ч';
+}
+function fmtAgo(iso) {
+  if(!iso) return '—';
+  // last_seen_at — naive UTC+5, добавляем +05:00 для корректного парсинга
+  const s = iso.includes('T') ? iso : iso.replace(' ','T');
+  const dt = new Date(s + '+05:00');
+  const diff = Math.floor((Date.now() - dt.getTime()) / 1000);
+  if(diff < 10)  return 'только что';
+  if(diff < 60)  return diff + 'с назад';
+  if(diff < 3600) return Math.floor(diff/60) + 'м назад';
+  if(diff < 86400) return Math.floor(diff/3600) + 'ч назад';
+  return dt.toLocaleDateString('ru-RU', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+function isOnline(iso) {
+  if(!iso) return false;
+  const s = iso.includes('T') ? iso : iso.replace(' ','T');
+  const dt = new Date(s + '+05:00');
+  return (Date.now() - dt.getTime()) < _ONLINE_MIN * 60 * 1000;
+}
+
+function makeChart(id, type, labels, datasets, extra={}) {
+  if(_charts[id]) { try{_charts[id].destroy()}catch{} }
+  const ctx=document.getElementById(id)?.getContext('2d');
+  if(!ctx) return;
+  const isDark=_theme==='dark';
+  const gc=isDark?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.06)', tc=isDark?'rgba(255,255,255,0.35)':'rgba(0,0,0,0.4)';
+  _charts[id]=new Chart(ctx,{type,data:{labels,datasets},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:type==='pie'||type==='doughnut'?{}:{x:{ticks:{color:tc,font:{size:10}},grid:{color:gc}},y:{ticks:{color:tc,font:{size:10}},grid:{color:gc},beginAtZero:true}},...extra}});
+}
+</script>
+<script>
+// ── LIVE FEED — реальное время ────────────────────────────────────────────────
+const EVENT_CFG={
+  transaction:{income:{ico:'💰',verb:'добавил доход',color:'var(--green)'},expense:{ico:'💸',verb:'добавил расход',color:'var(--red)'}},
+  new_user:{registered:{ico:'✅',verb:'зарегистрировался',color:'var(--accent)'},started:{ico:'👋',verb:'нажал /start',color:'var(--text2)'}},
+  ai_chat:{message:{ico:'🤖',verb:'написал AI',color:'var(--pink)'}},
+};
+
+function startLive() {
+  if(_liveRunning) return;
+  _liveRunning=true;
+  loadLive();
+  _liveInterval=setInterval(loadLive, 3000); // каждые 3 секунды
+}
+function stopLive() {
+  _liveRunning=false;
+  if(_liveInterval) { clearInterval(_liveInterval); _liveInterval=null; }
+  stopSecondTimer();
+  _prevOnlineUids = new Set();
+}
+
+// Живой таймер — считает секунды прямо в браузере
+let _liveSecTimer = null;
+let _onlineSessionStarts = {}; // uid(string) -> startTimestamp(ms)
+
+function ensureSecondTimer() {
+  if (_liveSecTimer) return;
+  _liveSecTimer = setInterval(() => {
+    const now = Date.now();
+    Object.entries(_onlineSessionStarts).forEach(([uid, startMs]) => {
+      const el = document.getElementById('live-timer-' + uid);
+      if (el) {
+        // Math.max(0,...) защищает от минуса при clock skew между сервером и браузером
+        const sec = Math.max(0, Math.floor((now - startMs) / 1000));
+        el.textContent = fmtTime(sec);
+      }
+    });
+  }, 1000);
+}
+
+function stopSecondTimer() {
+  clearInterval(_liveSecTimer);
+  _liveSecTimer = null;
+  _onlineSessionStarts = {};
+}
+
+// Прошлые uid онлайна — для умного обновления DOM
+let _prevOnlineUids = new Set();
+
+async function loadLive() {
+  const d = await api('/online');
+  if (!d) return;
+
+  const cnt = d.online_count || 0;
+  document.getElementById('online-badge').textContent = cnt;
+  document.getElementById('online-count').textContent = cnt;
+
+  const olEl = document.getElementById('online-list');
+  const users = d.online_users || [];
+  const newUids = new Set(users.map(u => String(u.telegram_id)));
+
+  if (users.length === 0) {
+    // Никого нет — очищаем всё
+    _prevOnlineUids = new Set();
+    stopSecondTimer();
+    olEl.innerHTML = '<div class="empty-feed" style="padding:20px">Никого нет онлайн</div>';
+  } else {
+    // Проверяем изменился ли набор пользователей
+    const sameUsers = newUids.size === _prevOnlineUids.size &&
+      [...newUids].every(uid => _prevOnlineUids.has(uid));
+
+    if (!sameUsers) {
+      // Список изменился — перерисовываем HTML
+      _prevOnlineUids = newUids;
+      _onlineSessionStarts = {};
+      users.forEach(u => {
+        if (u.session_start) {
+          const s = u.session_start.includes('T') ? u.session_start : u.session_start.replace(' ','T');
+          _onlineSessionStarts[String(u.telegram_id)] = new Date(s + '+05:00').getTime();
+        }
+      });
+      olEl.innerHTML = users.map(u => `
+        <div class="online-user" onclick="openUserModal(${u.telegram_id})">
+          <div class="ou-avatar">${esc((u.name||'?')[0].toUpperCase())}</div>
+          <div>
+            <div class="ou-name">${esc(u.name)}</div>
+            <div class="ou-src">${u.source==='miniapp'?'📱 мини-апп':'💬 бот'} · <span id="live-timer-${u.telegram_id}" style="color:var(--green);font-weight:600">0с</span></div>
+          </div>
+        </div>`).join('');
+    }
+    // Таймер запускаем один раз и не трогаем
+    ensureSecondTimer();
+  }
+
+  // Лента событий — обновляем всегда
+  document.getElementById('feed-last-upd').textContent = 'обновлено только что';
+  const feedEl = document.getElementById('feed-list');
+  if (d.events && d.events.length) {
+    feedEl.innerHTML = d.events.map(ev => {
+      const cfg = EVENT_CFG[ev.type]?.[ev.subtype] || {ico:'📌', verb:ev.type, color:'var(--text2)'};
+      const name = ev.username ? `@${ev.username}` : ev.name;
+      const detail = ev.detail ? ` · ${ev.detail}` : '';
+      return `<div class="feed-item" onclick="openUserModal(${ev.user_id})">
+        <span class="feed-ico">${cfg.ico}</span>
+        <div class="feed-body">
+          <div class="feed-name">${esc(name)}</div>
+          <div class="feed-desc" style="color:${cfg.color}">${esc(cfg.verb + detail)}</div>
+        </div>
+        <div class="feed-time">${fmtAgo(ev.ts)}</div>
+      </div>`;
+    }).join('');
+  } else {
+    feedEl.innerHTML = '<div class="empty-feed">Событий за последние 2 часа нет</div>';
+  }
+}
+
+// ── Dashboard ─────────────────────────────────────────────────────────────────
+const MOD_NAMES={goals:'🎯 Цели',debts:'🤝 Долги',credits:'🏦 Кредиты',deposits:'💎 Вклады',budgets:'💰 Бюджеты',payments:'💳 Платежи',ai_chat:'🤖 AI чат'};
+
+async function loadDashboard() {
+  if(_ovData) return;
+  document.getElementById('kpi-cards').innerHTML='<div class="loader-wrap"><div class="spinner"></div></div>';
+  const [ov,st,act]=await Promise.all([api('/overview'),api('/stats?period='+PERIOD),api('/activity')]);
+  _ovData=ov; _actData=act;
+  if(!ov) return;
+  const u=ov.users, t=ov.transactions, ai=ov.ai;
+  const cards=[
+    {ico:'👥',lbl:'Всего',val:u.total,sub:`${u.registered} зарег.`,c:'blue'},
+    {ico:'🟢',lbl:'Активны сегодня',val:u.active_day,sub:`за неделю: ${u.active_week}`,c:'green'},
+    {ico:'💳',lbl:'Транзакций',val:t.total,sub:`сегодня: ${t.today}`,c:'gold',chg:st?.transactions?.change},
+    {ico:'🚫',lbl:'Заблок. бот',val:u.blocked,sub:`${u.total?Math.round(u.blocked/u.total*100):0}%`,c:'red'},
+    {ico:'🤖',lbl:'AI сообщений',val:ai.total_messages,sub:`за неделю: ${ai.messages_week}`,c:'pink'},
+    {ico:'📊',lbl:'Новых за период',val:st?.new_users?.value||0,sub:'vs пред. период',c:'blue',chg:st?.new_users?.change},
+  ];
+  document.getElementById('kpi-cards').innerHTML=cards.map(c=>{
+    const ch=c.chg!=null?`<span class="kpi-chg ${c.chg>=0?'up':'dn'}">${c.chg>=0?'+':''}${c.chg}%</span>`:'';
+    return `<div class="kpi c-${c.c} fade-up"><div class="kpi-ico">${c.ico}</div><div class="kpi-lbl">${c.lbl}</div><div class="kpi-val" data-t="${c.val}">0</div><div class="kpi-sub">${c.sub}${ch}</div></div>`;
+  }).join('');
+  document.querySelectorAll('.kpi-val[data-t]').forEach(el=>animCount(el,+el.dataset.t));
+
+  // Воронка
+  const rows=[['Нажали /start',u.total,'#5b6efe'],['Зарегистрированы',u.registered,'#00d4aa'],['Делают транзакции',u.with_transactions,'#ffb300'],['Активны 7 дней',u.active_week,'#ff6b9d']];
+  const mx=u.total||1;
+  document.getElementById('funnel-ch').innerHTML=rows.map(([l,v,c])=>`<div class="f-row"><div class="f-lbl">${l}</div><div class="f-bg"><div class="f-bar" style="width:${Math.round(v/mx*100)}%;background:${c}"></div></div><div class="f-val" style="color:${c}">${v}</div></div>`).join('');
+
+  // Модули
+  const mods=Object.entries(ov.modules).sort((a,b)=>b[1].pct-a[1].pct);
+  document.getElementById('mod-sub').textContent=`${u.registered} зарег.`;
+  document.getElementById('mod-bars').innerHTML=mods.map(([k,v])=>`<div class="mod-row"><div class="mod-nm">${esc(MOD_NAMES[k]||k)}</div><div class="mod-bg"><div class="mod-bar" style="width:${v.pct}%"></div></div><div class="mod-pct">${v.pct}%</div><div class="mod-cnt">${v.users}</div></div>`).join('');
+
+  // Графики
+  if(act) {
+    const d30=Array.from({length:30},(_,i)=>{const dt=new Date();dt.setDate(dt.getDate()-29+i);return dt.toISOString().slice(0,10);});
+    const lbl=d30.map(d=>d.slice(5));
+    const isDark=_theme==='dark';
+    makeChart('ch-new-users','bar',lbl,[{data:d30.map(d=>act.new_users[d]||0),backgroundColor:isDark?'rgba(91,110,254,0.7)':'rgba(91,110,254,0.85)',borderColor:'#5b6efe',borderWidth:1.5,borderRadius:5}]);
+    makeChart('ch-tx-days','bar',lbl,[{data:d30.map(d=>act.transactions[d]||0),backgroundColor:isDark?'rgba(0,212,170,0.7)':'rgba(0,212,170,0.85)',borderColor:'#00d4aa',borderWidth:1.5,borderRadius:5}]);
+  }
+}
+
+// ── Sessions ──────────────────────────────────────────────────────────────────
+async function loadSessions() {
+  if(_sessData) { renderSessions(_sessData); return; }
+  document.getElementById('sess-kpi').innerHTML='<div class="loader-wrap"><div class="spinner"></div></div>';
+  _sessData=await api('/sessions?period='+PERIOD);
+  if(!_sessData) return;
+  renderSessions(_sessData);
+}
+function renderSessions(d) {
+  const s=d.summary;
+  const cards=[
+    {ico:'📱',lbl:'Сессий',val:s.total_sessions,c:'blue'},
+    {ico:'👥',lbl:'Уникальных',val:s.unique_users,c:'green'},
+    {ico:'⏱',lbl:'Среднее',val:fmtTime(s.avg_sec),c:'gold',str:true},
+    {ico:'📊',lbl:'Медиана',val:fmtTime(s.median_sec),c:'pink',str:true},
+    {ico:'🕐',lbl:'Всего времени',val:fmtTime((s.total_min||0)*60),c:'blue',str:true},
+  ];
+  document.getElementById('sess-kpi').innerHTML=cards.map(c=>`<div class="kpi c-${c.c} fade-up"><div class="kpi-ico">${c.ico}</div><div class="kpi-lbl">${c.lbl}</div><div class="kpi-val">${c.str?c.val:`<span data-t="${c.val}">0</span>`}</div></div>`).join('');
+  document.querySelectorAll('#sess-kpi .kpi-val [data-t]').forEach(el=>animCount(el,+el.dataset.t));
+
+  // Heatmap
+  const hm={};d.hourly.forEach(h=>{hm[h.hour]=h;});
+  const mx=Math.max(...d.hourly.map(h=>h.count),1);
+  document.getElementById('hm-cells').innerHTML=Array.from({length:24},(_,i)=>{const h=hm[i];const int=h?h.count/mx:0;const c=int>0?`rgba(91,110,254,${0.12+int*0.88})`:'var(--surface2)';const tip=h?`${i}:00 — ${h.count} сес., сред. ${fmtTime(h.avg_sec)}`:`${i}:00 — 0`;return `<div class="hm-cell" style="background:${c}" title="${tip}"></div>`;}).join('');
+  document.getElementById('hm-labels').innerHTML=Array.from({length:24},(_,i)=>`<div class="hm-lbl">${i}</div>`).join('');
+
+  // Chart
+  const isDark=_theme==='dark';
+  makeChart('ch-sess-days','line',d.daily.map(r=>r.day.slice(5)),[
+    {label:'Сессии',data:d.daily.map(r=>r.sessions),borderColor:'#5b6efe',backgroundColor:'rgba(91,110,254,0.08)',fill:true,tension:0.4,pointRadius:3},
+    {label:'Юзеры',data:d.daily.map(r=>r.users),borderColor:'#00d4aa',backgroundColor:'rgba(0,212,170,0.06)',fill:true,tension:0.4,pointRadius:3},
+  ],{plugins:{legend:{display:true,labels:{color:isDark?'rgba(255,255,255,0.4)':'rgba(0,0,0,0.4)',font:{size:11}}}}});
+
+  // Top users — с живым таймером для тех кто сейчас онлайн
+  const medals=['🥇','🥈','🥉'];
+  document.getElementById('sess-top').innerHTML=d.top_users.length?d.top_users.map((u,i)=>`<tr onclick="openUserModal(${u.user_id})" style="cursor:pointer"><td>${medals[i]||(i+1)}</td><td><div style="font-weight:500">${esc(u.name)}</div><div style="font-size:11px;color:var(--text3)">${esc(u.username?'@'+u.username:u.user_id)}</div></td><td>${u.sessions}</td><td><b>${u.total_min}</b> мин</td><td id="sess-avg-${u.user_id}">${fmtTime(u.avg_sec)}</td></tr>`).join(''):'<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:30px">Сессий пока нет</td></tr>';
+
+  // Живой таймер — обновляем avg каждую секунду для наглядности
+  clearInterval(_sessTimerInterval);
+  _sessTimerInterval = setInterval(() => {
+    d.top_users.forEach(u => {
+      const el = document.getElementById('sess-avg-'+u.user_id);
+      if (el) el.textContent = fmtTime(u.avg_sec);
+    });
+  }, 1000);
+}
+</script>
+<script>
+// ── Activity, Users, Modules, Modal, Init ─────────────────────────────────────
+async function loadActivity() {
+  if (!_actData) _actData=await api('/activity');
+  if (!_ovData)  _ovData=await api('/overview');
+  if (!_actData) return;
+  const d30=Array.from({length:30},(_,i)=>{const dt=new Date();dt.setDate(dt.getDate()-29+i);return dt.toISOString().slice(0,10);});
+  const lbl=d30.map(d=>d.slice(5));
+  const isDark=_theme==='dark';
+  makeChart('ch-ai','line',lbl,[{data:d30.map(d=>_actData.ai_messages[d]||0),borderColor:'#ff6b9d',backgroundColor:'rgba(255,107,157,0.08)',fill:true,tension:0.4,pointRadius:3}]);
+  if(_ovData){
+    const u=_ovData.users;
+    const legOpts={display:true,position:'bottom',labels:{color:isDark?'rgba(255,255,255,0.4)':'rgba(0,0,0,0.4)',font:{size:11},padding:14}};
+    makeChart('ch-reg-pie','doughnut',['Зарег.','Незаверш.'],[{data:[u.registered,u.unfinished],backgroundColor:['#00d4aa','rgba(91,110,254,0.2)'],borderWidth:0,hoverOffset:4}],{plugins:{legend:legOpts}});
+    makeChart('ch-lang-pie','doughnut',['Русский','Узбекский'],[{data:[Math.round(u.registered*.6),Math.round(u.registered*.4)],backgroundColor:['#5b6efe','#ffb300'],borderWidth:0,hoverOffset:4}],{plugins:{legend:legOpts}});
+  }
+}
+
+function searchDebounce() { clearTimeout(_searchTimer); _searchTimer=setTimeout(()=>{_usPage=0;loadUsers();},350); }
+function usersPage(dir) { _usPage+=dir; loadUsers(); }
+
+// Авто-рефреш таблицы пользователей каждые 20 сек — чтобы онлайн-статус пропадал
+function startUsersAutoRefresh() {
+  clearInterval(_usersInterval);
+  _usersInterval = setInterval(() => {
+    if (document.querySelector('.nav-item.active')?.dataset.page === 'users') {
+      loadUsers();
+    }
+  }, 20000);
+}
+
+async function loadUsers() {
+  _usSearch=document.getElementById('u-search').value;
+  const tbody=document.getElementById('u-tbody');
+  tbody.innerHTML='<tr><td colspan="7" class="loader-wrap"><div class="spinner"></div></td></tr>';
+  const limit=20;
+  const d=await api(`/users?limit=${limit}&offset=${_usPage*limit}&search=${encodeURIComponent(_usSearch)}`);
+  if(!d) return;
+  const tp=Math.ceil(d.total/limit);
+  document.getElementById('u-pag-info').textContent=`${d.total} пользов. · стр. ${_usPage+1}/${tp||1}`;
+  document.getElementById('u-prev').disabled=_usPage===0;
+  document.getElementById('u-next').disabled=_usPage>=tp-1;
+  if(!d.users.length){tbody.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:40px">Нет результатов</td></tr>';return;}
+  tbody.innerHTML=d.users.map(u=>{
+    const name=[u.first_name,u.last_name].filter(Boolean).join(' ')||'—';
+    const uname=u.username?`<div style="font-size:11px;color:var(--text3)">@${esc(u.username)}</div>`:'';
+    const onlineDot = u.is_online ? '<span class="online-dot"></span>' : '';
+    const status = u.is_bot_blocked?'<span class="badge red">🚫 Заблок.</span>':u.is_registered?'<span class="badge green">✅ Зарег.</span>':'<span class="badge gray">⏳</span>';
+    const mods=u.modules.map(m=>`<span class="mod-tag">${esc(m)}</span>`).join('');
+    const actCol = u.is_online
+      ? '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--green);font-size:12px;font-weight:600"><span class="online-dot" style="margin:0"></span>онлайн</span>'
+      : (u.last_seen_at ? fmtAgo(u.last_seen_at) : '—');
+    return `<tr onclick="openUserModal(${u.telegram_id})">
+      <td><div style="font-weight:500;display:flex;align-items:center">${onlineDot}${esc(name)}</div>${uname}<div style="font-size:10px;color:var(--text3)">${u.telegram_id}</div></td>
+      <td>${status}</td><td><span class="badge blue">${esc(u.lang||'?')}</span></td>
+      <td style="text-align:center;font-weight:600">${u.tx_count}</td>
+      <td style="text-align:center">${u.ai_msg_count}</td>
+      <td><div class="mod-tags">${mods||'<span style="color:var(--text3);font-size:11px">—</span>'}</div></td>
+      <td style="font-size:12px;color:var(--text2);white-space:nowrap">${actCol}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadModules() {
+  if(!_ovData) _ovData=await api('/overview');
+  if(!_ovData) return;
+  const mc={goals:'#5b6efe',debts:'#00d4aa',credits:'#ff4757',deposits:'#ffb300',budgets:'#ff6b9d',payments:'#26c6da',ai_chat:'#a855f7'};
+  const mods=Object.entries(_ovData.modules).sort((a,b)=>b[1].pct-a[1].pct);
+  document.getElementById('mod-kpi').innerHTML=mods.map(([k,v])=>`<div class="kpi fade-up" style="--c:${mc[k]||'#5b6efe'}"><div style="position:absolute;top:0;left:0;right:0;height:2px;background:var(--c);border-radius:var(--r2) var(--r2) 0 0"></div><div class="kpi-ico">${MOD_NAMES[k]?.slice(0,2)||'📦'}</div><div class="kpi-lbl">${esc(MOD_NAMES[k]?.slice(3)||k)}</div><div class="kpi-val" style="color:var(--c)" data-t="${v.users}">0</div><div class="kpi-sub">${v.pct}%</div></div>`).join('');
+  document.querySelectorAll('#mod-kpi .kpi-val[data-t]').forEach(el=>animCount(el,+el.dataset.t));
+  document.getElementById('mod-detail').innerHTML=mods.map(([k,v])=>`<div class="mod-row" style="margin-bottom:14px"><div class="mod-nm" style="width:160px;font-size:13px">${esc(MOD_NAMES[k]||k)}</div><div class="mod-bg" style="height:10px"><div class="mod-bar" style="width:${v.pct}%;height:10px;background:${mc[k]||'var(--accent)'}"></div></div><div class="mod-pct" style="font-size:13px">${v.pct}%</div><div class="mod-cnt" style="width:80px;font-size:12px;color:var(--text2)">${v.users} польз.</div></div>`).join('');
+}
+
+// ── User modal ────────────────────────────────────────────────────────────────
+async function openUserModal(uid) {
+  document.getElementById('m-name').textContent='Загрузка...';
+  document.getElementById('m-uid').textContent='ID: '+uid;
+  document.getElementById('m-body').innerHTML='<div class="loader-wrap"><div class="spinner"></div></div>';
+  document.getElementById('user-modal').classList.add('open');
+
+  // Загружаем детали пользователя и историю сессий параллельно
+  const [d, sessData] = await Promise.all([
+    api('/users/'+uid),
+    api('/users/'+uid+'/sessions'),
+  ]);
+  if(!d) return;
+
+  const u=d.user;
+  const nm=[u.first_name,u.last_name].filter(Boolean).join(' ')||'—';
+  const onlineHtml = u.is_online
+    ? '<span style="display:inline-flex;align-items:center;background:rgba(0,212,170,.12);border:1px solid rgba(0,212,170,.2);border-radius:20px;padding:2px 8px;font-size:11px;color:var(--green);margin-left:6px"><span class="live-dot" style="width:6px;height:6px;margin-right:4px"></span>онлайн</span>'
+    : '';
+  document.getElementById('m-name').innerHTML = esc(nm) + (u.username ? ` · <span style="color:var(--text3)">@${esc(u.username)}</span>` : '') + onlineHtml;
+  document.getElementById('m-uid').textContent=`ID: ${u.telegram_id} · ${u.lang?.toUpperCase()||'?'} · ${u.is_registered?'✅ зарег.':'⏳ не завершил'}`;
+
+  const act30=d.activity_30d;
+  const days30=Array.from({length:30},(_,i)=>{const dt=new Date();dt.setDate(dt.getDate()-29+i);return dt.toISOString().slice(0,10);});
+  const mx=Math.max(...days30.map(d=>act30[d]||0),1);
+  const actCells=days30.map(day=>{const v=act30[day]||0;return `<div class="act-cell" style="background:${v>0?`rgba(0,212,170,${0.1+v/mx*0.9})`:'var(--surface2)'}" title="${day}: ${v} транзакций"></div>`;}).join('');
+
+  // Строим историю сессий
+  const sessions = sessData?.sessions || [];
+  const totalSessMin = Math.round(sessions.reduce((s,r) => s + (r.dur_sec||0), 0) / 60);
+  let sessHtml = '';
+  if (sessions.length === 0) {
+    sessHtml = '<div style="text-align:center;color:var(--text3);padding:16px;font-size:12px">Сессий ещё нет</div>';
+  } else {
+    const rows = sessions.map(s => {
+      const startDt = new Date(s.started_at.replace(' ','T') + '+05:00');
+      const dateStr = startDt.toLocaleDateString('ru-RU', {day:'2-digit',month:'short'});
+      const timeStr = startDt.toLocaleTimeString('ru-RU', {hour:'2-digit',minute:'2-digit'});
+      const durStr  = fmtTime(s.dur_sec);
+      const activeHtml = s.is_active
+        ? '<span class="sess-active-badge"><span class="live-dot" style="width:5px;height:5px;margin-right:2px;margin-left:0"></span>сейчас</span>'
+        : '';
+      return `<tr class="${s.is_active ? 'sess-active-row' : ''}">
+        <td style="color:var(--text2)">${dateStr}</td>
+        <td style="color:var(--text2)">${timeStr}</td>
+        <td class="sess-dur">${durStr}</td>
+        <td>${activeHtml}</td>
+      </tr>`;
+    }).join('');
+    sessHtml = `
+      <table class="sess-hist">
+        <thead><tr><th>Дата</th><th>Время входа</th><th>Длительность</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  document.getElementById('m-body').innerHTML=`
+    <div class="d-grid">
+      <div class="d-item"><div class="d-lbl">Транзакций</div><div class="d-val" style="color:var(--gold)">${d.transactions.total}</div></div>
+      <div class="d-item"><div class="d-lbl">AI сообщений</div><div class="d-val" style="color:var(--pink)">${d.ai_messages}</div></div>
+      <div class="d-item"><div class="d-lbl">Всего сессий</div><div class="d-val" style="color:var(--accent)">${sessions.length}</div></div>
+      <div class="d-item"><div class="d-lbl">Время в аппе</div><div class="d-val" style="color:var(--green)">${fmtTime(totalSessMin*60)}</div></div>
+    </div>
+    <div style="margin-bottom:14px">
+      <div style="font-size:12px;color:var(--text3);margin-bottom:6px">Активность (транзакции, последние 30 дней)</div>
+      <div class="act-grid">${actCells}</div>
+    </div>
+    <div style="margin-bottom:14px">
+      <div style="font-size:12px;color:var(--text3);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between">
+        <span>История сессий</span>
+        <span style="color:var(--text3)">${sessions.length} сессий · ${fmtTime(totalSessMin*60)} суммарно</span>
+      </div>
+      <div style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--r)">${sessHtml}</div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;color:var(--text2)">
+      <div>📅 В системе с: <b>${u.created_at?new Date(u.created_at.replace(' ','T')+'+05:00').toLocaleDateString('ru-RU',{day:'2-digit',month:'short',year:'numeric'}):'—'}</b></div>
+      <div>👁 Последняя активность: <b style="color:${u.is_online?'var(--green)':'var(--text2)'}">${u.is_online?'🟢 сейчас онлайн':fmtAgo(u.last_seen_at)}</b></div>
+      ${d.transactions.by_type?.income?`<div>📥 Доходов: <b>${d.transactions.by_type.income}</b></div>`:''}
+      ${d.transactions.by_type?.expense?`<div>📤 Расходов: <b>${d.transactions.by_type.expense}</b></div>`:''}
+    </div>`;
+}
+function closeModal() { document.getElementById('user-modal').classList.remove('open'); }
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();closeBcModal();}});
+
+// ── Broadcasts ────────────────────────────────────────────────────────────────
+let _bcPolling = null;
+const BC_STATUS = {draft:'⚪ Черновик', sending:'⏳ Отправляется...', done:'✅ Готово', failed:'❌ Ошибка'};
+const BC_COLORS = {draft:'var(--text3)', sending:'var(--gold)', done:'var(--green)', failed:'var(--red)'};
+const BC_TARGETS = {all:'👥 Все', registered:'✅ Зарегистрированные', active7d:'🔥 Активные 7 дн', active30d:'📅 Активные 30 дн'};
+
+async function loadBroadcasts() {
+  const d = await apiBc('GET', '/');
+  if (!d) return;
+  const list = d.broadcasts || [];
+
+  // Автополинг если есть активные рассылки
+  const hasSending = list.some(b => b.status === 'sending');
+  if (hasSending && !_bcPolling) {
+    _bcPolling = setInterval(loadBroadcasts, 3000);
+  } else if (!hasSending && _bcPolling) {
+    clearInterval(_bcPolling); _bcPolling = null;
+  }
+
+  const el = document.getElementById('bc-list');
+  if (!list.length) {
+    el.innerHTML = `<div class="card"><div style="text-align:center;padding:60px 20px;color:var(--text3)">
+      <div style="font-size:48px;margin-bottom:12px">📭</div>
+      <div style="font-size:15px;font-weight:600;margin-bottom:6px">Рассылок пока нет</div>
+      <div style="font-size:13px">Создайте первую рассылку нажав кнопку выше</div>
+    </div></div>`;
+    return;
+  }
+
+  el.innerHTML = list.map(b => {
+    const delivPct = b.total ? Math.round((b.sent + b.failed) / b.total * 100) : 0;
+    const progBar = b.status === 'sending' && b.total
+      ? `<div style="background:var(--surface3);border-radius:4px;height:4px;margin:8px 0;overflow:hidden">
+           <div style="width:${delivPct}%;height:100%;background:var(--accent);border-radius:4px;transition:width .5s"></div>
+         </div>` : '';
+
+    const stats = b.status !== 'draft' ? `
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px">
+        ${[['Всего',b.total,'var(--text2)'],['Доставлено',b.sent,'var(--green)'],['Не дошло',b.failed,'var(--red)'],['Доставка',b.delivery_rate+'%',b.delivery_rate>=90?'var(--green)':b.delivery_rate>=70?'var(--gold)':'var(--red)']].map(([l,v,c])=>`
+          <div style="background:var(--surface2);border-radius:10px;padding:8px;text-align:center">
+            <div style="font-size:16px;font-weight:700;color:${c}">${v}</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:2px">${l}</div>
+          </div>`).join('')}
+      </div>` : '';
+
+    const btn = b.status === 'draft'
+      ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+           <button onclick="openSendModal(${b.id},event)" style="background:var(--green);color:#fff;border:none;border-radius:9px;padding:7px 16px;font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:5px">
+             <span>🚀</span><span>Запустить</span>
+           </button>
+           <button onclick="editBroadcast(${b.id},event)" style="background:var(--surface2);color:var(--text2);border:1px solid var(--border);border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px" title="Редактировать">
+             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+             Изменить
+           </button>
+           <button onclick="deleteBroadcast(${b.id},event)" style="background:rgba(255,71,87,.1);color:var(--red);border:1px solid rgba(255,71,87,.25);border-radius:9px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:4px" title="Удалить">
+             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+             Удалить
+           </button>
+         </div>`
+      : b.status === 'done'
+        ? `<span style="font-size:12px;color:var(--text3)">✅ Завершено · ${fmtBcDate(b.finished_at)}</span>`
+        : b.status === 'sending'
+          ? `<span style="font-size:12px;color:var(--gold)">⏳ Отправляется...</span>`
+          : '';
+
+    return `<div class="card" style="margin-bottom:12px;cursor:pointer" onclick="openBcDetail(${b.id})">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
+        <div>
+          <div style="font-weight:600;font-size:15px">${esc(b.title)}</div>
+          <div style="font-size:12px;color:var(--text3);margin-top:3px">${esc(BC_TARGETS[b.target]||b.target)} · ${fmtBcDate(b.created_at)}</div>
+        </div>
+        <span style="background:${BC_COLORS[b.status]}22;color:${BC_COLORS[b.status]};border-radius:20px;padding:3px 10px;font-size:11px;font-weight:600;white-space:nowrap">${esc(BC_STATUS[b.status]||b.status)}</span>
+      </div>
+      ${progBar}${stats}
+      <div onclick="event.stopPropagation()">${btn}</div>
+    </div>`;
+  }).join('');
+}
+
+function fmtBcDate(iso) {
+  if (!iso) return '—';
+  const s = iso.includes('T') ? iso : iso.replace(' ','T');
+  const d = new Date(s.includes('+') ? s : s + '+05:00');
+  return d.toLocaleString('ru-RU', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+
+// openSendModal — открывает модал ЗАПУСКА рассылки
+// Показывает предпросмотр + выбор аудитории (всем/registered/7d/30d) ИЛИ конкретному пользователю
+let _bcSendId = null;
+let _bcSendMode = 'audience'; // 'audience' | 'user'
+let _bcSendTarget = 'all';
+
+async function openSendModal(id, e) {
+  if (e) e.stopPropagation();
+  _bcSendId = id;
+  _bcSendMode = 'audience';
+  _bcSendTarget = 'all';
+
+  const d = await apiBc('GET', `/${id}`);
+  if (!d) return;
+
+  const modal = document.getElementById('bc-send-modal');
+  modal.classList.add('open');
+
+  // Рендерим контент модала
+  renderSendModal(d);
+
+  // Фоново грузим счётчики аудиторий
+  loadAudienceCounts();
+}
+
+function renderSendModal(d) {
+  const body = document.getElementById('bc-send-body');
+  const imgHtml = d.photo_url
+    ? `<img src="${esc(d.photo_url)}" style="width:100%;border-radius:10px;margin-bottom:10px;max-height:160px;object-fit:cover">`
+    : '';
+
+  body.innerHTML = `
+    <!-- Предпросмотр -->
+    <div style="background:var(--surface2);border-radius:var(--r);padding:12px;margin-bottom:16px;border-left:3px solid var(--accent)">
+      <div style="font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Предпросмотр</div>
+      ${imgHtml}
+      <div style="font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word">${esc(d.text)}</div>
+      ${d.text_uz ? `<div style="font-size:11px;color:var(--accent);margin-top:6px">🇺🇿 Узбекская версия также подготовлена</div>` : ''}
+      <div style="font-size:11px;color:var(--text3);margin-top:6px">📱 Кнопка «Открыть приложение» на языке каждого пользователя</div>
+    </div>
+
+    <!-- Переключатель режима -->
+    <div style="display:flex;gap:6px;margin-bottom:14px">
+      <button id="bc-mode-audience" onclick="switchSendMode('audience')"
+        style="flex:1;padding:8px;border-radius:10px;border:2px solid var(--accent);background:var(--accent);color:#fff;font-weight:700;font-size:12px;cursor:pointer">
+        👥 По аудитории
+      </button>
+      <button id="bc-mode-user" onclick="switchSendMode('user')"
+        style="flex:1;padding:8px;border-radius:10px;border:2px solid var(--border);background:var(--surface2);color:var(--text3);font-weight:600;font-size:12px;cursor:pointer">
+        🧪 Конкретному
+      </button>
+    </div>
+
+    <!-- Аудитория -->
+    <div id="bc-send-audience-section">
+      <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+        ${['all','registered','active7d','active30d'].map(t => {
+          const labels = {all:'👥 Все пользователи',registered:'✅ Зарегистрированные',active7d:'🔥 Активные за 7 дней',active30d:'📅 Активные за 30 дней'};
+          return `<button onclick="selectSendTarget('${t}')" id="bc-send-t-${t}"
+            style="display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:${t==='all'?'rgba(91,110,254,.12)':'var(--surface2)'};border:2px solid ${t==='all'?'var(--accent)':'var(--border)'};border-radius:var(--r);cursor:pointer;text-align:left">
+            <span style="font-size:13px;font-weight:600;color:var(--text)">${labels[t]}</span>
+            <span id="bc-cnt-${t}" style="font-size:12px;font-weight:700;color:var(--accent)">...</span>
+          </button>`;
+        }).join('')}
+      </div>
+      <button onclick="confirmSendBroadcast()" id="bc-send-confirm-btn"
+        style="width:100%;padding:13px;background:linear-gradient(135deg,var(--green),#00b894);color:#fff;border:none;border-radius:var(--r);font-size:14px;font-weight:700;cursor:pointer">
+        🚀 Отправить
+      </button>
+    </div>
+
+    <!-- Конкретный пользователь -->
+    <div id="bc-send-user-section" style="display:none">
+      <div style="margin-bottom:10px">
+        <input id="bc-send-user-search" type="text" placeholder="🔍 Имя или @username..."
+          oninput="searchSendUsers()"
+          style="width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:10px 14px;color:var(--text);font-size:13px;outline:none">
+      </div>
+      <div id="bc-send-user-list" style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--r);margin-bottom:12px">
+        <div style="text-align:center;padding:20px;color:var(--text3);font-size:13px">Введите имя для поиска</div>
+      </div>
+      <div id="bc-send-selected-user" style="display:none;background:rgba(91,110,254,.1);border:1px solid rgba(91,110,254,.3);border-radius:var(--r);padding:10px 14px;margin-bottom:12px;font-size:13px;color:var(--accent)"></div>
+      <div id="bc-send-result" style="font-size:12px;margin-bottom:8px;min-height:18px"></div>
+      <button onclick="confirmTestSend()" id="bc-test-confirm-btn"
+        style="width:100%;padding:13px;background:var(--gold);color:#000;border:none;border-radius:var(--r);font-size:14px;font-weight:700;cursor:pointer">
+        🧪 Отправить тест
+      </button>
+    </div>
+  `;
+}
+
+function switchSendMode(mode) {
+  _bcSendMode = mode;
+  const isAud = mode === 'audience';
+  document.getElementById('bc-mode-audience').style.background = isAud ? 'var(--accent)' : 'var(--surface2)';
+  document.getElementById('bc-mode-audience').style.color = isAud ? '#fff' : 'var(--text3)';
+  document.getElementById('bc-mode-audience').style.borderColor = isAud ? 'var(--accent)' : 'var(--border)';
+  document.getElementById('bc-mode-user').style.background = !isAud ? 'var(--gold)' : 'var(--surface2)';
+  document.getElementById('bc-mode-user').style.color = !isAud ? '#000' : 'var(--text3)';
+  document.getElementById('bc-mode-user').style.borderColor = !isAud ? 'var(--gold)' : 'var(--border)';
+  document.getElementById('bc-send-audience-section').style.display = isAud ? 'block' : 'none';
+  document.getElementById('bc-send-user-section').style.display = !isAud ? 'block' : 'none';
+}
+
+function selectSendTarget(t) {
+  _bcSendTarget = t;
+  ['all','registered','active7d','active30d'].forEach(x => {
+    const btn = document.getElementById('bc-send-t-'+x);
+    if (!btn) return;
+    btn.style.background = x === t ? 'rgba(91,110,254,.12)' : 'var(--surface2)';
+    btn.style.borderColor = x === t ? 'var(--accent)' : 'var(--border)';
+  });
+}
+
+async function loadAudienceCounts() {
+  for (const t of ['all','registered','active7d','active30d']) {
+    apiBc('GET', `/audience/count?target=${t}`).then(d => {
+      const el = document.getElementById('bc-cnt-'+t);
+      if (el && d) el.textContent = d.count + ' чел.';
+    });
+  }
+}
+
+let _searchSendTimer = null;
+async function searchSendUsers() {
+  clearTimeout(_searchSendTimer);
+  _searchSendTimer = setTimeout(async () => {
+    const q = document.getElementById('bc-send-user-search').value.trim();
+    const listEl = document.getElementById('bc-send-user-list');
+    if (!q) { listEl.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text3);font-size:13px">Введите имя для поиска</div>'; return; }
+    listEl.innerHTML = '<div style="text-align:center;padding:16px;color:var(--text3)">Поиск...</div>';
+    const d = await apiBc('GET', `/audience/users?search=${encodeURIComponent(q)}&limit=20`);
+    if (!d || !d.users.length) { listEl.innerHTML = '<div style="text-align:center;padding:16px;color:var(--text3)">Не найдено</div>'; return; }
+    listEl.innerHTML = d.users.map(u => `
+      <div data-name="${esc(u.name)}" onclick="selectSendUser(${u.telegram_id},this.dataset.name)"
+        style="padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-size:13px">
+        <div>
+          <span style="font-weight:600">${esc(u.name)}</span>
+          ${u.username ? `<span style="color:var(--text3)"> @${esc(u.username)}</span>` : ''}
+          <span style="font-size:10px;background:${u.lang==='uz'?'rgba(255,179,0,.15)':'rgba(91,110,254,.12)'};color:${u.lang==='uz'?'var(--gold)':'var(--accent)'};border-radius:5px;padding:1px 5px;margin-left:4px">${esc(u.lang||'ru')}</span>
+        </div>
+        <span style="font-size:11px;color:var(--text3)">#${u.telegram_id}</span>
+      </div>`).join('');
+  }, 350);
+}
+
+let _selectedSendUserId = null;
+function selectSendUser(uid, name) {
+  _selectedSendUserId = uid;
+  const sel = document.getElementById('bc-send-selected-user');
+  sel.style.display = 'block';
+  sel.textContent = '✅ Выбран: ' + name + ' (#' + uid + ')';
+  document.getElementById('bc-send-user-list').querySelectorAll('div[onclick]').forEach(el => {
+    el.style.background = el.getAttribute('onclick').includes('('+uid+',') ? 'rgba(91,110,254,.1)' : '';
+  });
+}
+
+async function confirmSendBroadcast() {
+  if (!_bcSendId) return;
+  const btn = document.getElementById('bc-send-confirm-btn');
+  const cntEl = document.getElementById('bc-cnt-'+_bcSendTarget);
+  const cnt = cntEl ? cntEl.textContent : '?';
+  if (!confirm(`Запустить рассылку для аудитории «${_bcSendTarget}» (${cnt})?
+Это действие нельзя остановить.`)) return;
+  btn.disabled = true; btn.textContent = '⏳ Запускаем...';
+  // Сначала обновляем аудиторию если нужно
+  await apiBc('PATCH', `/${_bcSendId}`, {target: _bcSendTarget});
+  const d = await apiBc('POST', `/${_bcSendId}/send`);
+  btn.disabled = false;
+  if (d) {
+    document.getElementById('bc-send-modal').classList.remove('open');
+    loadBroadcasts();
+  } else {
+    btn.textContent = '🚀 Отправить';
+  }
+}
+
+async function confirmTestSend() {
+  if (!_bcSendId || !_selectedSendUserId) { alert('Выберите пользователя из списка'); return; }
+  const btn = document.getElementById('bc-test-confirm-btn');
+  const resultEl = document.getElementById('bc-send-result');
+  btn.disabled = true; btn.textContent = '⏳ Отправка...';
+  resultEl.textContent = ''; resultEl.style.color = '';
+  const d = await apiBc('POST', '/test-send', {broadcast_id: _bcSendId, telegram_id: _selectedSendUserId});
+  btn.disabled = false; btn.textContent = '🧪 Отправить тест';
+  if (d) {
+    resultEl.textContent = `✅ Отправлено (${d.lang}) — кнопка: ${d.button_text}`;
+    resultEl.style.color = 'var(--green)';
+  } else {
+    resultEl.textContent = '❌ Ошибка отправки';
+    resultEl.style.color = 'var(--red)';
+  }
+}
+
+async function deleteBroadcast(id, e) {
+  e.stopPropagation();
+  if (!confirm('Удалить черновик рассылки?')) return;
+  await apiBc('DELETE', `/${id}`);
+  loadBroadcasts();
+}
+
+async function editBroadcast(id, e) {
+  e.stopPropagation();
+  const d = await apiBc('GET', `/${id}`);
+  if (!d) return;
+  openCreateBroadcast();
+  document.getElementById('bc-form-title').value = d.title;
+  document.getElementById('bc-form-text').value = d.text;
+  document.getElementById('bc-form-photo').value = d.photo_url || '';
+  // UZ поля
+  document.getElementById('bc-form-text-uz').value = d.text_uz || '';
+  document.getElementById('bc-form-photo-uz').value = d.photo_url_uz || '';
+  document.getElementById('bc-form-target').value = d.target;
+  // Если есть UZ контент — сразу показываем UZ вкладку
+  if (d.text_uz) switchBcLangTab('uz'); else switchBcLangTab('ru');
+  // Помечаем что редактируем
+  const btn = document.getElementById('bc-submit-btn');
+  btn.textContent = '💾 Сохранить изменения';
+  btn.onclick = () => saveEditBroadcast(id);
+  updateBcPreview();
+  updateBcAudience();
+}
+
+async function saveEditBroadcast(id) {
+  const title = document.getElementById('bc-form-title').value.trim();
+  const text = document.getElementById('bc-form-text').value.trim();
+  const photo_url = getBcPhotoValue('ru');
+  const text_uz = document.getElementById('bc-form-text-uz').value.trim();
+  const photo_url_uz = getBcPhotoValue('uz');
+  const target = document.getElementById('bc-form-target').value;
+  if (!title || !text) { alert('Заполните название и текст'); return; }
+  const btn = document.getElementById('bc-submit-btn');
+  btn.disabled = true; btn.textContent = '⏳ Сохранение...';
+  await apiBc('PATCH', `/${id}`, {title, text, photo_url, text_uz, photo_url_uz, target});
+  btn.disabled = false;
+  closeBcModal();
+  loadBroadcasts();
+}
+
+async function deleteBroadcast(id, e) {
+  e.stopPropagation();
+  if (!confirm('Удалить черновик рассылки?')) return;
+  await apiBc('DELETE', `/${id}`);
+  loadBroadcasts();
+}
+
+async function editBroadcast(id, e) {
+  e.stopPropagation();
+  // Загружаем данные черновика и открываем модал редактирования
+  const d = await apiBc('GET', `/${id}`);
+  if (!d) return;
+  openCreateBroadcast();
+  // Заполняем форму
+  document.getElementById('bc-form-title').value = d.title;
+  document.getElementById('bc-form-text').value = d.text;
+  document.getElementById('bc-form-photo').value = d.photo_url || '';
+  document.getElementById('bc-form-target').value = d.target;
+  updateBcPreview();
+  await updateBcAudience();
+  // Меняем кнопку создания на сохранение
+  const btn = document.getElementById('bc-submit-btn');
+  btn.textContent = '💾 Сохранить изменения';
+  btn.onclick = async () => {
+    const title = document.getElementById('bc-form-title').value.trim();
+    const text = document.getElementById('bc-form-text').value.trim();
+    const photo_url = getBcPhotoValue();
+    const target = document.getElementById('bc-form-target').value;
+    if (!title || !text) { alert('Заполните название и текст'); return; }
+    btn.disabled = true; btn.textContent = '⏳ Сохранение...';
+    const upd = await apiBc('PATCH', `/${id}`, {title, text, photo_url, target});
+    if (upd) {
+      closeBcModal();
+      loadBroadcasts();
+    }
+    btn.disabled = false;
+  };
+}
+
+// ── Модал создания ─────────────────────────────────────────────────────────────
+let _bcCurrentLangTab = 'ru';
+
+function switchBcLangTab(lang) {
+  _bcCurrentLangTab = lang;
+  document.getElementById('bc-tab-ru').style.display = lang === 'ru' ? 'block' : 'none';
+  document.getElementById('bc-tab-uz').style.display = lang === 'uz' ? 'block' : 'none';
+  const ruBtn = document.getElementById('bc-tab-ru-btn');
+  const uzBtn = document.getElementById('bc-tab-uz-btn');
+  ruBtn.style.background = lang === 'ru' ? 'var(--accent)' : 'var(--surface2)';
+  ruBtn.style.color = lang === 'ru' ? '#fff' : 'var(--text3)';
+  ruBtn.style.borderColor = lang === 'ru' ? 'var(--accent)' : 'var(--border)';
+  uzBtn.style.background = lang === 'uz' ? 'var(--accent)' : 'var(--surface2)';
+  uzBtn.style.color = lang === 'uz' ? '#fff' : 'var(--text3)';
+  uzBtn.style.borderColor = lang === 'uz' ? 'var(--accent)' : 'var(--border)';
+  updateBcPreview();
+}
+
+function openCreateBroadcast() {
+  document.getElementById('bc-create-modal').classList.add('open');
+  document.getElementById('bc-form-title').value = '';
+  document.getElementById('bc-form-text').value = '';
+  document.getElementById('bc-form-text-uz').value = '';
+  document.getElementById('bc-form-photo').value = '';
+  document.getElementById('bc-form-photo-uz').value = '';
+  document.getElementById('bc-form-target').value = 'all';
+  document.getElementById('bc-photo-drop-ru').dataset.b64 = '';
+  document.getElementById('bc-photo-drop-ru').innerHTML = '📎 Перетащите фото или нажмите для выбора';
+  document.getElementById('bc-photo-drop-uz').dataset.b64 = '';
+  document.getElementById('bc-photo-drop-uz').innerHTML = '📎 Rasm tanlang yoki bu yerga tashlang';
+  document.getElementById('bc-preview-wrap').style.display = 'none';
+  document.getElementById('bc-test-section').style.display = 'none';
+  document.getElementById('bc-test-result').textContent = '';
+  const btn = document.getElementById('bc-submit-btn');
+  btn.textContent = '✅ Создать черновик';
+  btn.style.background = '';
+  btn.onclick = submitCreateBroadcast;
+  btn.disabled = false;
+  switchBcLangTab('ru');
+  updateBcAudience();
+}
+function closeBcModal() {
+  document.getElementById('bc-create-modal')?.classList.remove('open');
+  document.getElementById('bc-detail-modal')?.classList.remove('open');
+  document.getElementById('bc-send-modal')?.classList.remove('open');
+}
+
+// Drag & drop / file upload фото (lang = 'ru' | 'uz')
+function handleBcPhotoFile(e, lang) {
+  const file = e.target.files[0];
+  if (!file) return;
+  _loadBcPhotoFile(file, lang || 'ru');
+}
+function handleBcPhotoDrop(e, lang) {
+  e.preventDefault();
+  const dropEl = document.getElementById('bc-photo-drop-' + (lang||'ru'));
+  if (dropEl) dropEl.style.borderColor = 'var(--border)';
+  const file = e.dataTransfer.files[0];
+  if (!file || !file.type.startsWith('image/')) return;
+  _loadBcPhotoFile(file, lang || 'ru');
+}
+function _loadBcPhotoFile(file, lang) {
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const b64 = ev.target.result;
+    const dropId = 'bc-photo-drop-' + lang;
+    const urlId = lang === 'uz' ? 'bc-form-photo-uz' : 'bc-form-photo';
+    document.getElementById(urlId).value = '';
+    document.getElementById(dropId).innerHTML = `📷 <b>${esc(file.name)}</b> (${(file.size/1024).toFixed(0)} KB) — <span style="color:var(--accent)">нажмите чтобы сменить</span>`;
+    document.getElementById(dropId).dataset.b64 = b64;
+    updateBcPreview();
+  };
+  reader.readAsDataURL(file);
+}
+
+function getBcPhotoValue(lang) {
+  const dropId = 'bc-photo-drop-' + (lang||'ru');
+  const urlId = lang === 'uz' ? 'bc-form-photo-uz' : 'bc-form-photo';
+  const dropEl = document.getElementById(dropId);
+  const b64 = dropEl ? dropEl.dataset.b64 : '';
+  const url = (document.getElementById(urlId)||{}).value?.trim() || '';
+  return b64 || url || '';
+}
+
+function updateBcPreview() {
+  const lang = _bcCurrentLangTab || 'ru';
+  const isUz = lang === 'uz';
+  const textId = isUz ? 'bc-form-text-uz' : 'bc-form-text';
+  const textEl = document.getElementById(textId);
+  const text = textEl ? textEl.value.trim() : '';
+  const photo = getBcPhotoValue(lang);
+
+  const wrap = document.getElementById('bc-preview-wrap');
+  const img = document.getElementById('bc-preview-img');
+  const textDisplay = document.getElementById('bc-preview-text');
+  const langLabel = document.getElementById('bc-preview-lang-label');
+  const btnLabel = document.getElementById('bc-preview-btn-label');
+
+  if (!text && !photo) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'block';
+
+  if (langLabel) langLabel.textContent = isUz ? '🇺🇿 UZ' : '🇷🇺 RU';
+  if (btnLabel) btnLabel.textContent = isUz ? '"📱 Ilovani ochish"' : '"📱 Открыть приложение"';
+
+  if (photo) { img.src = photo; img.style.display = 'block'; }
+  else { img.style.display = 'none'; }
+  textDisplay.textContent = text;  // white-space:pre-wrap покажет переносы
+}
+
+async function updateBcAudience() {
+  const target = document.getElementById('bc-form-target').value;
+  document.getElementById('bc-audience-cnt').textContent = '...';
+  const d = await apiBc('GET', `/audience/count?target=${target}`);
+  if (d) document.getElementById('bc-audience-cnt').textContent = d.count + ' получателей';
+}
+
+async function submitCreateBroadcast() {
+  const title = document.getElementById('bc-form-title').value.trim();
+  const text = document.getElementById('bc-form-text').value.trim();
+  const photo_url = getBcPhotoValue('ru');
+  const text_uz = document.getElementById('bc-form-text-uz').value.trim();
+  const photo_url_uz = getBcPhotoValue('uz');
+  const target = document.getElementById('bc-form-target').value;
+  if (!title || !text) { alert('Заполните название и текст (🇷🇺 RU обязателен)'); return; }
+  const btn = document.getElementById('bc-submit-btn');
+  btn.disabled = true; btn.textContent = '⏳ Создание...';
+  const d = await apiBc('POST', '/', {title, text, photo_url, text_uz, photo_url_uz, target});
+  btn.disabled = false;
+  if (d) {
+    document.getElementById('bc-test-section').style.display = 'block';
+    document.getElementById('bc-test-section').dataset.bcId = d.id;
+    btn.textContent = '✅ Черновик #' + d.id + ' создан';
+    btn.style.background = 'var(--green)';
+    loadBroadcasts();
+  } else {
+    btn.textContent = '✅ Создать черновик';
+  }
+}
+
+async function testSendBroadcast() {
+  const uid = parseInt(document.getElementById('bc-test-uid').value);
+  const bcId = parseInt(document.getElementById('bc-test-section').dataset.bcId);
+  if (!uid) { alert('Введите Telegram ID'); return; }
+  const resultEl = document.getElementById('bc-test-result');
+  resultEl.textContent = '⏳ Отправка...';
+  resultEl.style.color = 'var(--text3)';
+  const d = await apiBc('POST', '/test-send', {broadcast_id: bcId, telegram_id: uid});
+  if (d) {
+    resultEl.textContent = '✅ ' + d.message;
+    resultEl.style.color = 'var(--green)';
+  } else {
+    resultEl.textContent = '❌ Ошибка отправки';
+    resultEl.style.color = 'var(--red)';
+  }
+}
+
+// ── Модал деталей ──────────────────────────────────────────────────────────────
+async function openBcDetail(id) {
+  document.getElementById('bc-detail-modal').classList.add('open');
+  document.getElementById('bc-detail-body').innerHTML = '<div style="text-align:center;padding:40px"><div class="spinner" style="margin:0 auto"></div></div>';
+  const d = await apiBc('GET', `/${id}`);
+  if (!d) return;
+
+  const duration = d.duration_sec ? (d.duration_sec < 60 ? d.duration_sec+'с' : Math.round(d.duration_sec/60)+'м') : null;
+  const sentList = d.sent_users.slice(0,50).map(u => `<div style="display:flex;justify-content:space-between;padding:7px 10px;border-bottom:1px solid var(--border);font-size:13px"><div><span style="font-weight:500">${esc(u.name)}</span>${u.username?` <span style="color:var(--text3)">@${esc(u.username)}</span>`:''}</div><span style="color:var(--text3)">#${u.telegram_id}</span></div>`).join('');
+  const failList = d.failed_users.slice(0,50).map(u => `<div style="display:flex;justify-content:space-between;padding:7px 10px;border-bottom:1px solid var(--border);font-size:13px"><div><span style="font-weight:500">${esc(u.name)}</span>${u.username?` <span style="color:var(--text3)">@${esc(u.username)}</span>`:''}</div><span style="color:var(--red)">#${u.telegram_id}</span></div>`).join('');
+
+  document.getElementById('bc-detail-body').innerHTML = `
+    <div style="margin-bottom:16px">
+      <div style="font-size:17px;font-weight:700;margin-bottom:4px">${esc(d.title)}</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span style="background:${BC_COLORS[d.status]}22;color:${BC_COLORS[d.status]};border-radius:20px;padding:2px 10px;font-size:11px;font-weight:600">${esc(BC_STATUS[d.status]||d.status)}</span>
+        <span style="font-size:12px;color:var(--text3)">${esc(BC_TARGETS[d.target]||d.target)}</span>
+        ${duration ? `<span style="font-size:12px;color:var(--text3)">⏱ ${duration}</span>` : ''}
+      </div>
+    </div>
+
+    ${d.status !== 'draft' ? `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px">
+      ${[['Всего',d.total,'var(--text2)'],['Доставлено',d.sent,'var(--green)'],['Не дошло',d.failed,'var(--red)'],['Доставка',d.delivery_rate+'%',d.delivery_rate>=90?'var(--green)':d.delivery_rate>=70?'var(--gold)':'var(--red)']].map(([l,v,c])=>`
+        <div style="background:var(--surface2);border-radius:12px;padding:12px;text-align:center">
+          <div style="font-size:22px;font-weight:800;color:${c}">${v}</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:3px">${l}</div>
+        </div>`).join('')}
+    </div>` : ''}
+
+    <div style="background:var(--surface2);border-radius:var(--r);padding:12px;margin-bottom:16px;font-size:13px">
+      <div style="font-size:11px;color:var(--text3);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Текст сообщения</div>
+      <div style="border-left:3px solid var(--accent);padding-left:10px;white-space:pre-wrap;word-break:break-word">${esc(d.text)}</div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;font-size:12px;color:var(--text2)">
+      <div>📅 Создано: <b>${fmtBcDate(d.created_at)}</b></div>
+      ${d.started_at ? `<div>🚀 Запущено: <b>${fmtBcDate(d.started_at)}</b></div>` : ''}
+      ${d.finished_at ? `<div>✅ Завершено: <b>${fmtBcDate(d.finished_at)}</b></div>` : ''}
+      <div>👤 Создал: <b>${esc(d.created_by||'—')}</b></div>
+    </div>
+
+    ${d.sent > 0 || d.failed > 0 ? `
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <button onclick="switchBcTab('sent')" id="bc-tab-sent" style="flex:1;padding:8px;border-radius:9px;border:none;cursor:pointer;font-size:13px;font-weight:600;background:var(--green);color:#fff">✅ Доставлено (${d.sent})</button>
+      <button onclick="switchBcTab('failed')" id="bc-tab-failed" style="flex:1;padding:8px;border-radius:9px;border:none;cursor:pointer;font-size:13px;font-weight:600;background:var(--surface2);color:var(--text)">❌ Не дошло (${d.failed})</button>
+    </div>
+    <div id="bc-tab-sent-content" style="max-height:280px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--r)">${sentList||'<div style="text-align:center;padding:20px;color:var(--text3)">Нет данных</div>'}</div>
+    <div id="bc-tab-failed-content" style="max-height:280px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--r);display:none">${failList||'<div style="text-align:center;padding:20px;color:var(--text3)">Нет данных</div>'}</div>
+    ` : ''}
+  `;
+}
+
+function switchBcTab(tab) {
+  const isSent = tab === 'sent';
+  document.getElementById('bc-tab-sent').style.background = isSent ? 'var(--green)' : 'var(--surface2)';
+  document.getElementById('bc-tab-sent').style.color = isSent ? '#fff' : 'var(--text)';
+  document.getElementById('bc-tab-failed').style.background = !isSent ? 'var(--red)' : 'var(--surface2)';
+  document.getElementById('bc-tab-failed').style.color = !isSent ? '#fff' : 'var(--text)';
+  document.getElementById('bc-tab-sent-content').style.display = isSent ? 'block' : 'none';
+  document.getElementById('bc-tab-failed-content').style.display = !isSent ? 'block' : 'none';
+}
+
+async function apiBc(method, path, body=null) {
+  try {
+    const opts = {method, headers:{'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'}};
+    if (body) opts.body = JSON.stringify(body);
+    const r = await fetch('/api/broadcast'+path, opts);
+    if (!r.ok) { const e=await r.text(); console.error('Broadcast API error:', e); return null; }
+    return r.json();
+  } catch(e) { console.error(e); return null; }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+if (TOKEN) {
+  fetch('/api/admin/overview',{headers:{'Authorization':'Bearer '+TOKEN}})
+    .then(r=>{if(r.ok)showApp();else{TOKEN='';localStorage.removeItem('adm_tok');}})
+    .catch(()=>{});
+}
+// Глобальный polling онлайн-счётчика (даже не на Live странице)
+setInterval(async()=>{
+  if(!TOKEN) return;
+  const d=await api('/online');
+  if(d) document.getElementById('online-badge').textContent=d.online_count||0;
+}, 15000);
+</script>
+</body></html>

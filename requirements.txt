@@ -1,0 +1,27 @@
+# Telegram Bot
+aiogram==3.15.0
+
+# Web Framework
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+
+# Database
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0
+
+# AI
+anthropic==0.40.0
+openai>=1.50.0              # оставлен для совместимости
+google-cloud-speech>=2.37.0 # Google STT — поддерживает uz-UZ нативно
+
+# Config
+pydantic-settings==2.7.0
+python-dotenv==1.0.1
+
+# Utils
+httpx==0.28.1
+openpyxl==3.1.5
+apscheduler==3.10.4
+Pillow>=10.0.0
+cryptography>=42.0.0   # column-level DB encryption (AES-128 Fernet)

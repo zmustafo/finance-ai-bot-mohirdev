@@ -21,3 +21,13 @@ Thumbs.db
 
 # local AI tool state (keep shared config)
 .claude/settings.local.json
+
+# из базы v0.9.0
+*.pyc
+*.pyo
+*.egg-info/
+mini_app/dist/
+bot.log
+*.log
+*.pem
+*.key

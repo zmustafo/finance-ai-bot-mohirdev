@@ -1,0 +1,172 @@
+from datetime import datetime
+from datetime import date as DateType
+from typing import Optional
+
+from core.utils.tz import now_tashkent, today_tashkent
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.deps import get_db, get_owner_id
+from db.repositories.transaction_repo import TransactionRepository
+
+router = APIRouter()
+
+_ALLOWED_TYPES = {"income", "expense"}
+_ALLOWED_CURRENCIES = {"UZS", "USD", "EUR", "RUB"}
+# Максимум ~1 млрд UZS (~$80k). Защита от случайных/злонамеренных значений.
+_MAX_AMOUNT = 1_000_000_000
+
+
+class TransactionCreate(BaseModel):
+    type: str
+    amount: float = Field(..., gt=0, le=_MAX_AMOUNT)
+    currency: str = "UZS"
+    category: Optional[str] = Field(None, max_length=100)
+    description: Optional[str] = Field(None, max_length=500)
+    date: Optional[DateType] = None
+
+    @field_validator("type")
+    @classmethod
+    def validate_type(cls, v: str) -> str:
+        if v not in _ALLOWED_TYPES:
+            raise ValueError(f"type must be one of {_ALLOWED_TYPES}")
+        return v
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, v: str) -> str:
+        if v not in _ALLOWED_CURRENCIES:
+            raise ValueError(f"currency must be one of {_ALLOWED_CURRENCIES}")
+        return v
+
+
+@router.get("/")
+async def list_transactions(
+    limit: int = Query(50, le=200),
+    offset: int = 0,
+    type_filter: Optional[str] = None,
+    category: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_owner_id),
+):
+    repo = TransactionRepository(db)
+    df = datetime.fromisoformat(date_from) if date_from else None
+    dt = datetime.fromisoformat(date_to) if date_to else None
+    txs = await repo.get_all(user_id, limit, offset, type_filter, category, df, dt)
+    return [
+        {
+            "id": tx.id,
+            "type": tx.type,
+            "amount": float(tx.amount),
+            "currency": tx.currency,
+            "category": tx.category,
+            "description": tx.description,
+            "date": tx.date.isoformat(),
+        }
+        for tx in txs
+    ]
+
+
+@router.post("/")
+async def create_transaction(
+    body: TransactionCreate,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_owner_id),
+):
+    repo = TransactionRepository(db)
+    tx = await repo.create(
+        user_id=user_id,
+        type=body.type,
+        amount=body.amount,
+        currency=body.currency,
+        category=body.category,
+        description=body.description,
+        source="mini_app",
+        date=datetime.combine(body.date or today_tashkent(), datetime.min.time()),
+    )
+    return {
+        "id": tx.id,
+        "type": tx.type,
+        "amount": float(tx.amount),
+        "currency": tx.currency,
+        "category": tx.category,
+        "description": tx.description,
+        "date": tx.date.isoformat(),
+    }
+
+
+class TransactionUpdate(BaseModel):
+    type: Optional[str] = None
+    amount: Optional[float] = Field(None, gt=0, le=_MAX_AMOUNT)
+    currency: Optional[str] = None
+    category: Optional[str] = Field(None, max_length=100)
+    description: Optional[str] = Field(None, max_length=500)
+    date: Optional[DateType] = None
+
+    @field_validator("type")
+    @classmethod
+    def validate_type(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in _ALLOWED_TYPES:
+            raise ValueError(f"type must be one of {_ALLOWED_TYPES}")
+        return v
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in _ALLOWED_CURRENCIES:
+            raise ValueError(f"currency must be one of {_ALLOWED_CURRENCIES}")
+        return v
+
+
+@router.put("/{tx_id}")
+async def update_transaction(
+    tx_id: int,
+    body: TransactionUpdate,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_owner_id),
+):
+    repo = TransactionRepository(db)
+    # exclude_unset=True: обновляем только явно переданные поля (включая description=null для очистки)
+    update_data = body.model_dump(exclude_unset=True)
+    if "date" in update_data:
+        update_data["date"] = datetime.combine(update_data["date"], datetime.min.time())
+    tx = await repo.update(tx_id, user_id, **update_data)
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    return {
+        "id": tx.id,
+        "type": tx.type,
+        "amount": float(tx.amount),
+        "currency": tx.currency,
+        "category": tx.category,
+        "description": tx.description,
+        "date": tx.date.isoformat(),
+    }
+
+
+@router.get("/summary")
+async def monthly_summary(
+    year: int = Query(default=now_tashkent().year),
+    month: int = Query(default=now_tashkent().month),
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_owner_id),
+):
+    repo = TransactionRepository(db)
+    summary = await repo.get_monthly_summary(user_id, year, month)
+    categories = await repo.get_category_stats(user_id, year, month)
+    return {"summary": summary, "categories": categories}
+
+
+@router.delete("/{tx_id}")
+async def delete_transaction(
+    tx_id: int,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_owner_id),
+):
+    repo = TransactionRepository(db)
+    deleted = await repo.delete(tx_id, user_id)
+    return {"deleted": deleted}
