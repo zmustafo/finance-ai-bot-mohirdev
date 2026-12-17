@@ -462,3 +462,31 @@ async def test_bot_return_is_not_linked_to_debt_closed_through_api(v090_db_url, 
     assert (D(100000), "Феруза") not in repaid  # /pay — к старому долгу
     await assert_migrated(v090_engine)
     assert "«Вернул долг: Феруза» — мне вернули 30 000 UZS — неоднозначно" in out
+
+
+@pytest.mark.anyio
+async def test_rollback_after_two_applies_undoes_only_its_own_run(v090_db_url, v090_engine):
+    """Находка независимой проверки, «средняя»: пробела в тестах. Защищает откат по метке, когда запусков два:
+    после первого --apply старая версия ещё писала — бот записал возврат на перенесённый долг Сардора, — и второй
+    --apply связал его. Откат первой метки отказывает и ничего не удаляет: её долг уже менялся; откат второй
+    удаляет только связь второго запуска и его журнал, связи и журнал первого остаются."""
+    first = label_of(await migrate.run(v090_db_url, apply=True))
+    first_links = await rows(v090_engine, "debt_links")
+    tx_type, category = V090_DEBT_OPERATIONS["debt_returned"]
+    at = V090_T0 + 10 * DAY
+    async with v090_engine.begin() as conn:  # «📥 Приход» v0.9.0: paid_amount долга растёт, операция без person_name
+        await conn.execute(text("UPDATE debts SET paid_amount = paid_amount + 50000 WHERE id = 1"))
+        await conn.execute(Transaction.__table__.insert().values(
+            user_id=A, type=tx_type, amount=D(50000), currency="UZS", category=category, source="debt_returned",
+            description="Вернул долг: Сардор", date=at, created_at=at))
+    second = label_of(await migrate.run(v090_db_url, apply=True))
+    after_second = await database(v090_engine)
+
+    with pytest.raises(migrate.Refused, match="ничего не удалено: после переноса изменились долг №1"):
+        await migrate.run(v090_db_url, rollback=first)
+    assert await database(v090_engine) == after_second
+
+    await migrate.run(v090_db_url, rollback=second)
+    assert await rows(v090_engine, "debt_links") == first_links
+    with pytest.raises(migrate.Refused, match="изменились долг №1"):
+        await migrate.run(v090_db_url, rollback=first)
