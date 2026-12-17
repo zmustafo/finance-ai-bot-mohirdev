@@ -615,28 +615,37 @@ async def test_failure_during_close_rolls_back_everything(sessions, fresh_engine
     assert await database(fresh_engine) == before
 
 
-@pytest.mark.anyio
-async def test_close_waits_for_repayment_in_progress_and_closes_only_the_rest(sessions, fresh_engine):
-    """Защищает: «Закрыть» и возврат одному человеку в одно время — «Закрыть» ждёт, пока возврат держит долг
-    (SELECT … FOR UPDATE), и закрывает только оставшееся: долг не гасится дважды."""
-    debt = await issue(sessions, amount=Decimal("100000"))
+async def while_held(engine, first, second) -> asyncio.Task:
+    """Первое действие доходит до commit и держит свои блокировки, второе запускается и должно его ждать; потом
+    первое завершается. Возвращает задачу второго действия: её результат или отказ — уже после первого."""
     reached, gate = asyncio.Event(), asyncio.Event()
 
-    class HeldSession(AsyncSession):  # возврат держит блокировку, пока тест не откроет gate
+    class HeldSession(AsyncSession):  # первое действие держит блокировки, пока тест не откроет gate
         async def commit(self):
             reached.set()
             await gate.wait()
             await super().commit()
 
-    repaying = asyncio.create_task(repay(async_sessionmaker(fresh_engine, class_=HeldSession), amount=Decimal("30000")))
+    held = asyncio.create_task(first(async_sessionmaker(engine, class_=HeldSession)))
     try:
         await asyncio.wait_for(reached.wait(), 10)
-        closing = asyncio.create_task(close_person(sessions))
+        waiting = asyncio.create_task(second())
         await asyncio.sleep(0.5)
-        assert not closing.done(), "«Закрыть» не ждал возврат"
+        assert not waiting.done(), "второе действие не ждало первое"
     finally:
         gate.set()
-        await repaying
+        await held
+    return waiting
+
+
+@pytest.mark.anyio
+async def test_close_waits_for_repayment_in_progress_and_closes_only_the_rest(sessions, fresh_engine):
+    """Защищает: «Закрыть» и возврат одному человеку в одно время — «Закрыть» ждёт, пока возврат держит долг
+    (SELECT … FOR UPDATE), и закрывает только оставшееся: долг не гасится дважды."""
+    debt = await issue(sessions, amount=Decimal("100000"))
+
+    closing = await while_held(fresh_engine, lambda held: repay(held, amount=Decimal("30000")),
+                               lambda: close_person(sessions))
     operation = await closing
 
     assert await links_of(fresh_engine, operation) == [(debt.id, "repayment", Decimal("70000.00"))]
@@ -1019,3 +1028,104 @@ async def test_debt_whose_paid_amount_differs_from_links_is_refused(sessions, fr
         await action(sessions, records)
 
     assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+async def test_cancel_waits_for_repayment_in_progress(sessions, fresh_engine):
+    """Защищает: «Отменить» ждёт возврат, который держит тот же долг (SELECT … FOR UPDATE), и пересчитывает долг
+    после него: погашенным остаётся новый возврат, а не ноль (по независимой проверке)."""
+    debt = await issue(sessions)
+    operation = await repay(sessions)
+
+    cancelling = await while_held(fresh_engine, lambda held: repay(held, amount=Decimal("20000")),
+                                  lambda: cancel(sessions, operation.id))
+    await cancelling
+
+    assert await debts_state(fresh_engine) == [(debt.id, Decimal("20000.00"), "partial")]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_edit_repayment_waits_for_repayment_in_progress(sessions, fresh_engine):
+    """Защищает: правка суммы возврата ждёт возврат, который держит долги человека, и раскладывает новую сумму
+    по остатку после него: старому долгу — не больше его остатка (по независимой проверке)."""
+    older = await issue(sessions, amount=Decimal("100000"))
+    newer = await issue(sessions, amount=Decimal("50000"))
+    operation = await repay(sessions)
+
+    editing = await while_held(fresh_engine, lambda held: repay(held, amount=Decimal("20000")),
+                               lambda: edit(sessions, operation.id, amount=Decimal("120000")))
+    await editing
+
+    assert await links_of(fresh_engine, operation) == [(older.id, "repayment", Decimal("80000.00")),
+                                                       (newer.id, "repayment", Decimal("40000.00"))]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_edit_issue_waits_for_repayment_in_progress(sessions, fresh_engine):
+    """Защищает: правка суммы выдачи ждёт возврат, который держит долг, и сверяет новую сумму с погашенным после
+    него: сумма долга не становится меньше погашенного (по независимой проверке)."""
+    debt = await issue(sessions)
+    await repay(sessions)
+    operation_id = await issue_operation(fresh_engine, debt)
+
+    editing = await while_held(fresh_engine, lambda held: repay(held, amount=Decimal("40000")),
+                               lambda: edit(sessions, operation_id, amount=Decimal("50000")))
+    with pytest.raises(service.DebtServiceError, match="70000.00 UZS"):
+        await editing
+
+    assert await fetch(fresh_engine, "SELECT amount, paid_amount, status FROM debts") == [
+        (Decimal("100000.00"), Decimal("70000.00"), "partial")]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("remove", REMOVE_DEBT.values(), ids=REMOVE_DEBT.keys())
+async def test_delete_issue_or_debt_waits_for_repayment_in_progress(sessions, fresh_engine, remove):
+    """Защищает: удаление выдачи или долга ждёт возврат, который держит долг, и после него видит погашенное:
+    долг с возвратом не скрывается (по независимой проверке)."""
+    debt = await issue(sessions)
+    operation_id = await issue_operation(fresh_engine, debt)
+
+    removing = await while_held(fresh_engine, lambda held: repay(held, amount=Decimal("20000")),
+                                lambda: remove(sessions, debt, operation_id))
+    with pytest.raises(service.DebtServiceError, match="20000.00 UZS"):
+        await removing
+
+    assert await fetch(fresh_engine, f"SELECT is_active, paid_amount FROM debts WHERE id = {debt.id}") == [
+        (True, Decimal("20000.00"))]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_delete_person_waits_for_delete_of_his_debt_in_progress(sessions, fresh_engine):
+    """Защищает: удаление человека ждёт удаление его последнего долга и решает по тому, что осталось: долг уже
+    скрыт, значит, скрывается и пустая запись человека (по независимой проверке)."""
+    person = await add_person(sessions, "Сардор")
+    debt = await issue(sessions)
+
+    deleting = await while_held(fresh_engine, lambda held: delete_debt(held, debt.id),
+                                lambda: delete_person(sessions, "Сардор"))
+
+    assert await deleting == 1
+    assert await fetch(fresh_engine, "SELECT id, is_active FROM debts ORDER BY id") == [(person.id, False),
+                                                                                       (debt.id, False)]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("second", [cancel, lambda sessions, operation_id: edit(sessions, operation_id,
+                                                                                 amount=Decimal("10000"))],
+                         ids=["отменить", "править"])
+async def test_action_on_operation_waits_for_its_cancel_in_progress(sessions, fresh_engine, second):
+    """Защищает: действие над операцией сначала блокирует её саму: «Отменить» и правка ждут отмену той же
+    операции и после неё отказывают — операция уже снята (по независимой проверке)."""
+    await issue(sessions)
+    operation = await repay(sessions)
+
+    waiting = await while_held(fresh_engine, lambda held: cancel(held, operation.id),
+                               lambda: second(sessions, operation.id))
+    with pytest.raises(service.DebtServiceError, match="уже снята"):
+        await waiting
+
+    await assert_one_truth(fresh_engine)
