@@ -125,6 +125,11 @@ V090_MODEL_TABLES = (
     "deposits", "goals", "reports", "saved_payments", "transactions", "user_sessions", "users",
 )
 V090_USER_ID = 700000001  # вымышленный Telegram id
+# Тип и категория операции долга по источнику — как их пишут бот и маршруты v0.9.0 (снимок, не текущий код)
+V090_DEBT_OPERATIONS = {
+    "debt_given": ("expense", "Долг выдан"), "debt_taken": ("income", "Долг получен"),
+    "debt_returned": ("income", "Долг возвращён"), "debt_paid": ("expense", "Долг погашен"),
+}
 
 
 def server_url() -> URL:
@@ -183,12 +188,12 @@ async def _create_model_tables(conn) -> None:
 
 
 def v090_rows() -> dict[str, list[dict]]:
-    """Вымышленные строки, как их пишет v0.9.0, — по видам из docs/ARCHITECTURE.md, раздел 3.
-
-    Сейчас виды 1, 4 и 5; этап 1б добавит остальные.
-    """
+    """Вымышленные строки, как их пишет v0.9.0, — все девять видов из docs/ARCHITECTURE.md, раздел 3, и трудные
+    случаи переноса: возврат из Mini App на две выдачи, переплаты, код валюты не из списка, удалённые записи,
+    второй пользователь с тем же именем. paid_amount и статус — как их оставляет DebtRepository.mark_returned."""
     t0 = datetime(2026, 11, 2, 10, 0)
-    second = timedelta(seconds=1)
+    second, hour, day = timedelta(seconds=1), timedelta(hours=1), timedelta(days=1)
+    a, b = V090_USER_ID, V090_USER_ID + 1
     users = [
         # поделился телефоном в боте — UserRepository.create_registered
         dict(telegram_id=V090_USER_ID, phone="+998900000001", first_name="Тест", lang="ru",
@@ -200,33 +205,73 @@ def v090_rows() -> dict[str, list[dict]]:
         dict(telegram_id=V090_USER_ID + 2, first_name="Гость", lang="ru",
              is_registered=False, is_bot_blocked=False, last_seen_at=t0, created_at=t0),
     ]
-    sardor, olga, kamola = t0, t0 + timedelta(hours=1), t0 + timedelta(hours=2)
+    def debt(user_id, direction, name, amount, currency, at, **extra) -> dict:
+        return dict(user_id=user_id, direction=direction, person_name=name, amount=Decimal(amount),
+                    currency=currency, created_at=at, **extra)
+
+    def op(user_id, source, amount, currency, at, **extra) -> dict:
+        tx_type, category = V090_DEBT_OPERATIONS[source]
+        return dict(user_id=user_id, type=tx_type, amount=Decimal(amount), currency=currency, category=category,
+                    source=source, date=at, created_at=at, **extra)
+
+    sardor, olga, kamola, timur, nodira, jasur, dilshod, ulugbek, sardor_b = (t0 + k * hour for k in range(9))
     debts = [
-        # вид 1: «📤 Расход» в боте — строка debts с описанием «Расход» (bot/handlers/debts.py)
-        dict(user_id=V090_USER_ID, direction="they_owe", person_name="Сардор", amount=Decimal("500000"),
-             currency="UZS", description="Расход", created_at=sardor),
+        # вид 1: «📤 Расход» в боте — строка debts с описанием «Расход» (bot/handlers/debts.py). Вид 2: «📥 Приход»
+        # вернул 200 000 и 50 000, операцию на 50 000 потом удалили (вид 8) — paid_amount остался 250 000
+        debt(a, "they_owe", "Сардор", "500000", "UZS", sardor, description="Расход",
+             paid_amount=Decimal("250000"), status="partial"),
         # вид 1: ИИ-разбор «взял в долг» — save_debt_from_parsed, со сроком и описанием
-        dict(user_id=V090_USER_ID, direction="i_owe", person_name="Ольга", amount=Decimal("200"),
-             currency="USD", due_date=datetime(2026, 12, 20), description="на билеты", created_at=olga),
+        debt(a, "i_owe", "Ольга", "200", "USD", olga, due_date=datetime(2026, 12, 20), description="на билеты"),
         # вид 4: «Новый человек» в Mini App — закрытая строка с суммой 0 (POST /api/debts/persons)
-        dict(user_id=V090_USER_ID, direction="they_owe", person_name="Камола", amount=Decimal("0"),
-             currency="UZS", status="closed", created_at=kamola),
+        debt(a, "they_owe", "Камола", "0", "UZS", kamola, status="closed"),
+        # вид 1 и переплата вида 2: «📥 Приход» на 150 000 закрыл долг 100 000 — paid_amount не выше суммы долга
+        debt(a, "they_owe", "Тимур", "100000", "UZS", timur, description="Расход",
+             paid_amount=Decimal("100000"), status="closed"),
+        # вид 3: «📥 Приход» без долга «мне должны» — долг «я должен» с описанием «Приход», в сумах
+        debt(a, "i_owe", "Нодира", "80000", "UZS", nodira, description="Приход"),
+        # вид 1 с кодом валюты не из списка: ИИ-разбор записал евро
+        debt(a, "they_owe", "Жасур", "100", "EUR", jasur, description="за ужин"),
+        # вид 6: POST /api/debts/; вид 7: POST /api/debts/{id}/pay на 150 000
+        debt(a, "they_owe", "Дилшод", "400000", "UZS", dilshod, description="ремонт",
+             paid_amount=Decimal("150000"), status="partial"),
+        # вид 8: долг из бота удалён (DELETE /api/debts/{id}), его выдача осталась
+        debt(a, "they_owe", "Улугбек", "60000", "UZS", ulugbek, description="Расход", is_active=False),
+        # второй пользователь с тем же именем: долг из бота и «📥 Приход» на 30 000
+        debt(b, "they_owe", "Сардор", "70000", "UZS", sardor_b, description="Расход",
+             paid_amount=Decimal("30000"), status="partial"),
     ]
     transactions = [
-        # вид 1: операции выдачи из бота — без person_name, имя только в описании
-        dict(user_id=V090_USER_ID, type="expense", amount=Decimal("500000"), currency="UZS",
-             category="Долг выдан", description="Дал в долг: Сардор", source="debt_given",
-             date=sardor + second, created_at=sardor + second),
-        dict(user_id=V090_USER_ID, type="income", amount=Decimal("200"), currency="USD",
-             category="Долг получен", description="Взял в долг: Ольга", source="debt_taken",
-             date=olga + second, created_at=olga + second),
-        # вид 5: долг из Mini App — только операции с person_name, строки debts нет (POST /api/debts/add_tx)
-        dict(user_id=V090_USER_ID, type="expense", amount=Decimal("300000"), currency="UZS",
-             category="Долг выдан", source="debt_given", person_name="Бекзод",
-             date=t0 + timedelta(days=1), created_at=t0 + timedelta(days=1)),
-        dict(user_id=V090_USER_ID, type="income", amount=Decimal("100000"), currency="UZS",
-             category="Долг возвращён", source="debt_returned", person_name="Бекзод",
-             date=t0 + timedelta(days=5), created_at=t0 + timedelta(days=5)),
+        # вид 1: выдачи из бота — без person_name, имя только в описании
+        op(a, "debt_given", "500000", "UZS", sardor + second, description="Дал в долг: Сардор"),
+        op(a, "debt_taken", "200", "USD", olga + second, description="Взял в долг: Ольга"),
+        op(a, "debt_given", "100000", "UZS", timur + second, description="Дал в долг: Тимур"),
+        op(a, "debt_given", "100", "EUR", jasur + second, description="Дал в долг: Жасур"),
+        op(a, "debt_given", "60000", "UZS", ulugbek + second, description="Дал в долг: Улугбек"),
+        op(b, "debt_given", "70000", "UZS", sardor_b + second, description="Дал в долг: Сардор"),
+        # вид 2: «📥 Приход» на открытый долг — доход на всю введённую сумму, без person_name
+        op(a, "debt_returned", "200000", "UZS", t0 + 2 * day, description="Вернул долг: Сардор"),
+        op(a, "debt_returned", "50000", "UZS", t0 + 3 * day, description="Вернул долг: Сардор", is_active=False),
+        op(a, "debt_returned", "150000", "UZS", t0 + 3 * day + hour, description="Вернул долг: Тимур"),
+        op(b, "debt_returned", "30000", "UZS", t0 + 5 * day, description="Вернул долг: Сардор"),
+        # вид 3: доход на ту же сумму, что долг «Приход»
+        op(a, "debt_returned", "80000", "UZS", nodira + second, description="Вернул долг: Нодира"),
+        # виды 6 и 7: маршруты пишут person_name; описание выдачи — из запроса, у возврата описания нет
+        op(a, "debt_given", "400000", "UZS", dilshod + second, person_name="Дилшод", description="ремонт"),
+        op(a, "debt_returned", "150000", "UZS", t0 + 4 * day, person_name="Дилшод"),
+        # вид 5: долг из Mini App — только операции с person_name, строки debts нет (POST /api/debts/add_tx);
+        # возврат 350 000 больше остатка первой выдачи — пойдёт на две; выдачу на 50 000 удалили (вид 8)
+        op(a, "debt_given", "300000", "UZS", t0 + day, person_name="Бекзод"),
+        op(a, "debt_given", "200000", "UZS", t0 + 2 * day, person_name="Бекзод"),
+        op(a, "debt_given", "50000", "UZS", t0 + 3 * day, person_name="Бекзод", is_active=False),
+        op(a, "debt_returned", "100000", "UZS", t0 + 5 * day, person_name="Бекзод"),
+        op(a, "debt_returned", "350000", "UZS", t0 + 6 * day, person_name="Бекзод"),
+        # вид 5 «я должен» с переплатой: взял 50 долларов, вернул 70
+        op(a, "debt_taken", "50", "USD", t0 + day, person_name="Азиз"),
+        op(a, "debt_paid", "70", "USD", t0 + 3 * day, person_name="Азиз"),
+        op(b, "debt_given", "300000", "UZS", t0 + day, person_name="Бекзод"),
+        # вид 9: возврат, который ИИ-разбор записал обычным доходом
+        dict(user_id=a, type="income", amount=Decimal("40000"), currency="UZS", category="Прочее",
+             description="Сардор вернул 40 000", date=t0 + 8 * day, created_at=t0 + 8 * day),
     ]
     return {"users": users, "debts": debts, "transactions": transactions}
 
