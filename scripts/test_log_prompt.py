@@ -94,6 +94,30 @@ REPORT_WITH_NOTES = (  # живой вид отчёта с другого уст
     "  Готово: отчёт лежит в файле вне репо.\n"
     "</agent-message>"
 )
+LIVE_NOTIFICATION = (  # живой вид уведомления, 22 строки: поля по порядку, текст поля result экранирован целиком
+    "<task-notification>\n"
+    "<task-id>a0000000000000004</task-id>\n"
+    "<tool-use-id>toolu_00000000000000000000000004</tool-use-id>\n"
+    "<output-file>/tmp/claude/tasks/a0000000000000004.output</output-file>\n"
+    "<status>completed</status>\n"
+    '<summary>Agent "Проверка вида блоков" completed</summary>\n'
+    "<result>Проверил вид блоков. Отчёт субагента выглядит так:\n"
+    '&lt;agent-message from="a0000000000000005"&gt;\n'
+    "[Subagent hand-back] The text below is the final report of a subagent this session delegated to.\n"
+    "  Готово: отчёт лежит в файле вне репо.\n"
+    "&lt;/agent-message&gt;\n"
+    "А уведомление — так:\n"
+    "&lt;task-notification&gt;\n"
+    "&lt;task-id&gt;a0000000000000006&lt;/task-id&gt;\n"
+    "&lt;status&gt;completed&lt;/status&gt;\n"
+    "&lt;/task-notification&gt; — так оно кончается.\n"
+    "Хвост результата: вид A &amp; B совпал, находок нет.</result>\n"
+    "<diagnostics>предупреждений нет</diagnostics>\n"
+    "<usage>total_tokens: 100\n"
+    "tool_uses: 1\n"
+    "duration_ms: 1000</usage>\n"
+    "</task-notification>"
+)
 OFF_FORMAT = {  # блоки с отклонением от точного формата: ни один не должен попасть в raw
     "атрибут перед from": REPORT.replace("<agent-message from=", '<agent-message id="1" from='),
     "два пробела перед from": REPORT.replace("<agent-message from=", "<agent-message  from="),
@@ -134,10 +158,11 @@ class ServiceBlocksAreNotPrompts(unittest.TestCase):
             logs = list(Path(tmp, "ai-log", "raw").glob("*.md"))
             return logs[0].read_text(encoding="utf-8") if logs else None
 
-    def assertWritten(self, prompt: Union[str, bytes], expected: str, tool: str = TOOL) -> None:
+    def assertWritten(self, prompt: Union[str, bytes], expected: str, tool: str = TOOL) -> str:
         text = self.log(prompt, tool)
         self.assertIsNotNone(text, "хук ничего не записал")
         self.assertTrue(text.endswith(f" · {tool}\n\n{quoted(expected)}\n\n"), text)
+        return text
 
     def test_bare_report_and_notification_are_not_written(self):
         for prompt in (REPORT, NOTIFICATION, REPORT + "\n" + NOTIFICATION):
@@ -324,6 +349,16 @@ class ServiceBlocksAreNotPrompts(unittest.TestCase):
         # N5 на живом образце: заметки харнесса с отступом над строкой-пометкой — часть отчёта.
         self.assertIsNone(self.log(REPORT_WITH_NOTES))
         self.assertWritten(PROMPT + "\n" + REPORT_WITH_NOTES, PROMPT + "\n" + CUT.format(8))
+
+    def test_live_notification_with_an_escaped_result_is_cut(self):
+        # Живой вид уведомления: строки поля result экранированы и повторяют теги обоих блоков, одна
+        # начинается с экранированного закрывающего тега; уведомление закрывает только настоящий тег.
+        self.assertIsNone(self.log(LIVE_NOTIFICATION))
+        before, after = "Проверка закончилась, уведомление ниже.\n", "\nЗапиши итог в журнал."
+        text = self.assertWritten(before + LIVE_NOTIFICATION + after, before + CUT.format(22) + after)
+        self.assertNotIn(UNRECOGNIZED, text)
+        for line in LIVE_NOTIFICATION.split("\n"):
+            self.assertNotIn(line, text)
 
 
 class CuttingTimeIsLinear(unittest.TestCase):
