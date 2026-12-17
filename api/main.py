@@ -266,9 +266,14 @@ app.include_router(currency.router,       prefix="/api/currency",        tags=["
 app.include_router(broadcast.router,      prefix="/api/broadcast",       tags=["broadcast"])
 
 
+# Версия выпуска — из файла VERSION, прочитанного при старте: /health показывает, какой код работает
+with open(os.path.join(os.path.dirname(__file__), "..", "VERSION"), encoding="utf-8") as _version_file:
+    VERSION = _version_file.read().strip()
+
+
 @app.get("/health")
 async def health():
-    return {"status": "ok"}
+    return {"status": "ok", "version": VERSION}
 
 
 # ── Admin panel — ОБЯЗАТЕЛЬНО до app.mount("/") ───────────────────────────────
