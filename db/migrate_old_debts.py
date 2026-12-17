@@ -22,7 +22,7 @@ from sqlalchemy.engine import Row, make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from core.services.debts import _OPERATIONS, _status
+from core.services.debts import _OPERATIONS, CURRENCIES, _status
 from core.utils.tz import now_tashkent
 from db.base import Base
 from db.models import Debt, DebtLink, DebtLinkRole, DebtMigrationLog, Transaction
@@ -37,6 +37,9 @@ RETURN_TEXT = "Вернул долг: "  # описание дохода «📥 
 DEBT_STATE = ("amount", "paid_amount", "currency", "status", "is_active")
 OPERATION_STATE = ("amount", "currency", "is_active")
 LINK_STATE = ("debt_id", "transaction_id", "role", "amount")
+DIRECTION_TEXT = {"they_owe": "мне должны", "i_owe": "я должен"}
+OPERATION_TEXT = {(ISSUE, "they_owe"): "дал в долг", (ISSUE, "i_owe"): "взял в долг",
+                  (REPAYMENT, "they_owe"): "мне вернули", (REPAYMENT, "i_owe"): "я вернул"}
 
 
 @dataclass
@@ -232,6 +235,81 @@ async def _load(conn: AsyncConnection) -> tuple[list[Row], list[Row], list[Row]]
     return debts, operations, links
 
 
+def _money(amount: Decimal) -> str:
+    return f"{amount.normalize():,f}".replace(",", " ")
+
+
+def _debt_text(debt: dict) -> str:
+    number = f"долг №{debt['id']}" if debt["id"] > 0 else "новый долг вида 5"
+    return (f"{number} (пользователь {debt['user_id']}): {debt['person_name']} — "
+            f"{DIRECTION_TEXT.get(debt['direction'], debt['direction'])} {_money(debt['amount'])} {debt['currency']}")
+
+
+def _operation_text(op: dict) -> str:
+    who = " ".join(part for part in (op["person_name"], op["description"] and f"«{op['description']}»") if part)
+    return (f"операция №{op['id']} (пользователь {op['user_id']}, {op['date'] or op['created_at']:%d.%m.%Y}): "
+            f"{who} — {OPERATION_TEXT[KIND[op['source']]]} {_money(op['amount'])} {op['currency']}")
+
+
+def report(debts: list[dict], operations: list[dict], links: list[dict], plan: Plan) -> list[str]:
+    """Отчёт для владельца о базе после переноса — поэтому у повторного запуска он тот же (раздел 3): что осталось
+    без связи и почему, переплаты, коды валют не из списка, долги, где найденных возвратов больше или меньше
+    paid_amount, операции к удалённым долгам, что не переносится."""
+    active = {op["id"]: op for op in operations if op["is_active"]}
+    linked, last = defaultdict(Decimal), {}  # операция → сумма её связей и долг её последней связи
+    found = defaultdict(Decimal)  # долг → найденные возвраты: связи repayment и переплаты сверх него
+    issued, legacy = set(), set()
+    for link in links:
+        issued.update([link["debt_id"]] if link["role"] == ISSUE else [])
+        legacy.update([link["debt_id"]] if link["role"] == LEGACY else [])
+        if link["transaction_id"] in active:
+            linked[link["transaction_id"]] += link["amount"]
+            last[link["transaction_id"]] = link["debt_id"]
+            found[link["debt_id"]] += link["amount"] if link["role"] == REPAYMENT else 0
+    overpaid = [op for op in active.values() if 0 < linked[op["id"]] < op["amount"]]
+    for op in overpaid:
+        found[last[op["id"]]] += op["amount"] - linked[op["id"]]
+    live = sorted((debt for debt in debts if debt["is_active"]), key=lambda debt: (debt["id"] < 0, abs(debt["id"])))
+    unlinked = [f"{_debt_text(debt)} — {plan.notes.get(('debt', debt['id']), 'выдача не найдена')}"
+                for debt in live if debt["amount"] > 0 and debt["id"] not in issued]
+    unlinked += [f"{_operation_text(op)} — {plan.notes.get(('operation', op['id']), 'долг не найден')}"
+                 for op in active.values() if not linked[op["id"]] and op["id"] not in plan.deleted]
+    mismatched = []
+    for debt in live:
+        paid, returns = debt["paid_amount"] or Decimal(0), found[debt["id"]]
+        if returns > paid:
+            mismatched.append(f"{_debt_text(debt)} — погашено {_money(paid)}, найдено возвратов {_money(returns)}: "
+                              f"больше на {_money(returns - paid)}, сверх долга — переплата")
+        elif returns < paid:
+            rest = "разница — связью legacy" if debt["id"] in legacy else "разница не покрыта связью"
+            mismatched.append(f"{_debt_text(debt)} — погашено {_money(paid)}, найдено возвратов {_money(returns)}: "
+                              f"меньше на {_money(paid - returns)}, {rest}")
+    sections = {
+        "Несвязанное": unlinked,
+        "Переплаты": [f"{_operation_text(op)} — связано {_money(linked[op['id']])}, "
+                      f"сверх долга {_money(op['amount'] - linked[op['id']])}" for op in overpaid],
+        f"Коды валют не из списка {', '.join(CURRENCIES)} (переносятся как есть)":
+            [_debt_text(debt) for debt in live if debt["currency"] not in CURRENCIES],
+        "Долги, где найденных возвратов больше или меньше paid_amount": mismatched,
+        "Операции к удалённым долгам": [f"{_operation_text(active[op_id])} — удалён долг "
+                                        f"{', '.join(f'№{debt_id}' for debt_id in debt_ids)}"
+                                        for op_id, debt_ids in sorted(plan.deleted.items())],
+    }
+    lines = ["", "Отчёт"]
+    for title, items in sections.items():
+        lines += [f"{title} — {len(items)}:" if items else f"{title} — нет."] + [f"  {item}" for item in items]
+    return lines + [
+        f"Остаются без связей, как есть: удалённые долги — {sum(not debt['is_active'] for debt in debts)}, "
+        f"удалённые операции долгов — {sum(not op['is_active'] for op in operations)}, люди без долга (вид 4) — "
+        f"{sum(bool(debt['is_active']) and debt['amount'] == 0 for debt in debts)}.",
+        "Возвраты, записанные обычным доходом или расходом (вид 9), скрипт не ищет: по данным их не отличить "
+        "от дохода, владелец правит их вручную."]
+
+
+def _dicts(rows: list[Row]) -> list[dict]:
+    return [dict(row._mapping) for row in rows]
+
+
 def _json(value):
     return str(value) if isinstance(value, Decimal) else value
 
@@ -276,16 +354,18 @@ async def _write(conn: AsyncConnection, plan: Plan, label: str) -> None:
 
 def _summary(plan: Plan) -> str:
     roles = Counter(link["role"] for link in plan.links)
-    return (f"Связей выдачи (issue) — {roles[ISSUE]}, возврата (repayment) — {roles[REPAYMENT]}, «погашено раньше» "
+    return (f"связей выдачи (issue) — {roles[ISSUE]}, возврата (repayment) — {roles[REPAYMENT]}, «погашено раньше» "
             f"(legacy) — {roles[LEGACY]}; документов вида 5 — {len(plan.docs)}.")
 
 
 async def _dry_run(conn: AsyncConnection) -> list[str]:
     """Только чтение: транзакция READ ONLY с одним снимком базы — записать в ней база не даст."""
     await conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
-    plan = plan_migration(*await _load(conn))
-    return ["Пробный прогон — в базе ничего не изменено. Перенести: python -m db.migrate_old_debts --apply",
-            f"Будет добавлено: {_summary(plan)}"]
+    debts, operations, links = await _load(conn)
+    plan = plan_migration(debts, operations, links)
+    return (["Пробный прогон — в базе ничего не изменено. Перенести: python -m db.migrate_old_debts --apply",
+             f"Будет добавлено: {_summary(plan)}"]
+            + report(_dicts(debts) + plan.docs, _dicts(operations), _dicts(links) + plan.links, plan))
 
 
 async def _apply(conn: AsyncConnection) -> list[str]:
@@ -296,11 +376,12 @@ async def _apply(conn: AsyncConnection) -> list[str]:
     await conn.execute(text("LOCK TABLE debt_links, debt_migration_log IN EXCLUSIVE MODE"))
     plan = plan_migration(*await _load(conn))
     if not plan.links:
-        return ["Переносить нечего: всё, что можно связать, уже связано. Ничего не записано."]
+        return (["Переносить нечего: всё, что можно связать, уже связано. Ничего не записано."]
+                + report(*map(_dicts, await _load(conn)), plan))
     label = f"{now_tashkent():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
     await _write(conn, plan, label)
-    return [f"Перенос записан, метка {label}. Откат: python -m db.migrate_old_debts --rollback {label}",
-            f"Добавлено: {_summary(plan)}"]
+    return ([f"Перенос записан, метка {label}. Откат: python -m db.migrate_old_debts --rollback {label}",
+             f"Добавлено: {_summary(plan)}"] + report(*map(_dicts, await _load(conn)), plan))
 
 
 async def run(url, *, apply: bool = False) -> str:
