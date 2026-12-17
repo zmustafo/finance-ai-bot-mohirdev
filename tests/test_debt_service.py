@@ -521,8 +521,10 @@ NO_AMOUNT = {name: bad for name, bad in BAD_INPUT.items() if "amount" not in bad
 @pytest.mark.anyio
 @pytest.mark.parametrize("bad", NO_AMOUNT.values(), ids=NO_AMOUNT.keys())
 async def test_close_person_with_invalid_input_is_refused(sessions, fresh_engine, bad):
-    """Защищает: «Закрыть» по человеку проверяет ввод, как возврат: валюта из списка, направление, имя."""
+    """Защищает: «Закрыть» по человеку проверяет ввод, как возврат: валюта из списка, направление, имя; код
+    валюты не из списка — отказ, даже если старый долг с таким кодом есть (вопрос 41, ДОПУЩЕНИЕ)."""
     await issue(sessions)
+    await add_old_debt(sessions, "EUR", Decimal("500"))
     before = await database(fresh_engine)
 
     with pytest.raises(service.DebtServiceError):
@@ -979,18 +981,42 @@ async def test_delete_old_debt_without_issue_link_follows_same_rule(sessions, fr
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("act", [close_debt, delete_debt], ids=["закрыть", "удалить"])
+@pytest.mark.parametrize("old_way", [False, True], ids=["скрыт сервисом", "скрыт старым маршрутом"])
+async def test_hidden_debt_is_not_found_for_close_or_delete(sessions, fresh_engine, act, old_way):
+    """Защищает: скрытый (удалённый) долг по номеру не закрывают и не удаляют повторно — отказ «не найден», как
+    у старого маршрута; в базе ничего не меняется: ни операции и связи на скрытый долг, ни скрытой выдачи (F19)."""
+    debt = await issue(sessions)
+    if old_way:  # так скрывает DELETE /api/debts/{id} в v0.9.0: без проверок, выдача остаётся
+        async with fresh_engine.begin() as conn:
+            await conn.execute(text(f"UPDATE debts SET is_active = false WHERE id = {debt.id}"))
+    else:
+        await delete_debt(sessions, debt.id)
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match="Долг не найден"):
+        await act(sessions, debt.id)
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
 async def test_delete_person_hides_only_empty_records(sessions, fresh_engine):
     """Защищает: удаление человека — проверка delete_person из api/routers/debts.py как есть: записи человека
-    без долга и без операций скрываются; есть долг больше 0 или операция с его именем — отказ, в базе ничего
-    не меняется; человек с тем же именем у другого пользователя не тронут (F19)."""
+    без долга и без операций долга скрываются, обычная операция с его именем не мешает; есть долг больше 0
+    или операция долга с его именем — отказ, в базе ничего не меняется; человек с тем же именем у другого
+    пользователя не тронут (F19)."""
     nodira = await add_person(sessions, "Нодира")
     someone_elses = await add_person(sessions, "Нодира", user_id=USER + 1)
     await add_person(sessions, "Сардор")
     await issue(sessions)
     await add_person(sessions, "Камола")
-    async with sessions() as session:  # долг из Mini App v0.9.0 — только операция с именем (вид 5)
-        session.add(Transaction(user_id=USER, type="expense", amount=Decimal("1000"), currency="UZS",
-                                category="Долг выдан", source="debt_given", person_name="Камола"))
+    async with sessions() as session:
+        session.add_all([  # долг из Mini App v0.9.0 — только операция с именем (вид 5); у Нодиры — не долг
+            Transaction(user_id=USER, type="expense", amount=Decimal("1000"), currency="UZS",
+                        category="Долг выдан", source="debt_given", person_name="Камола"),
+            Transaction(user_id=USER, type="expense", amount=Decimal("5000"), currency="UZS",
+                        category="Подарки", person_name="Нодира")])
         await session.commit()
 
     assert await delete_person(sessions, "Нодира") == 1
