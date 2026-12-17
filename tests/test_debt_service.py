@@ -1135,3 +1135,104 @@ async def test_action_on_operation_waits_for_its_cancel_in_progress(sessions, fr
         await waiting
 
     await assert_one_truth(fresh_engine)
+
+
+async def in_queue(engine, count: int) -> None:
+    """Ждёт, пока count действий не встанут в очередь за блокировкой (pg_stat_activity: wait_event_type = 'Lock')."""
+    for _ in range(200):
+        [(waiting,)] = await fetch(engine, "SELECT count(*) FROM pg_stat_activity "
+                                           "WHERE datname = current_database() AND wait_event_type = 'Lock'")
+        if waiting == count:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"в очереди за блокировкой не {count} действий")
+
+
+async def queued(engine, lock_sql: str, first, second) -> list:
+    """Отдельное соединение держит то, что верный порядок блокирует первым (lock_sql); первое действие встаёт за
+    ним в очередь, следом второе, затем блокировка отпускается. Возвращает результаты обоих действий или их ошибки."""
+    tasks = []
+    try:
+        async with engine.connect() as holder:  # выход из with — rollback: блокировка отпущена
+            await holder.execute(text(lock_sql))
+            for action in (first, second):
+                tasks.append(asyncio.create_task(action()))
+                await in_queue(engine, len(tasks))
+    finally:
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+    return results
+
+
+def no_deadlock(results) -> None:
+    """Оба действия завершились или одно — понятным отказом сервиса. Взаимная блокировка (ошибка PostgreSQL 40P01,
+    deadlock detected) и любая другая ошибка роняют тест."""
+    errors = [result for result in results if isinstance(result, BaseException)]
+    assert len(errors) < len(results) and all(isinstance(error, service.DebtServiceError) for error in errors), \
+        f"действия упали: {errors!r}"
+
+
+async def statuses(engine, *debts) -> list:
+    return await fetch(engine, f"SELECT status FROM debts WHERE id IN ({', '.join(str(d.id) for d in debts)}) ORDER BY id")
+
+
+async def close_and_edit(sessions, engine, person_name: str = "Сардор") -> tuple:
+    """Возврат на два долга закрыл первый, третий долг открыт: «Закрыть» по человеку блокирует открытые — второй
+    и третий, правка возврата — все долги человека; общих открытых — два."""
+    first = await issue(sessions, person_name=person_name, amount=Decimal("100000"))
+    second = await issue(sessions, person_name=person_name, amount=Decimal("50000"))
+    third = await issue(sessions, person_name=person_name, amount=Decimal("80000"))
+    operation = await repay(sessions, person_name=person_name, amount=Decimal("120000"))
+    assert await statuses(engine, first, second, third) == [("closed",), ("partial",), ("active",)]
+    return (f"SELECT 1 FROM debts WHERE id = {second.id} FOR UPDATE",
+            lambda: close_person(sessions, person_name=person_name),
+            lambda: edit(sessions, operation.id, amount=Decimal("130000")))
+
+
+async def cancel_and_repay(sessions, engine, person_name: str = "Сардор") -> tuple:
+    """Возврат на два долга закрыл первый, правка выдачи снова его открыла: «Отменить» возврата блокирует долги
+    своих связей, новый возврат — открытые долги человека; общих открытых — два."""
+    first = await issue(sessions, person_name=person_name, amount=Decimal("100000"))
+    second = await issue(sessions, person_name=person_name, amount=Decimal("50000"))
+    operation = await repay(sessions, person_name=person_name, amount=Decimal("120000"))
+    await edit(sessions, await issue_operation(engine, first), amount=Decimal("150000"))
+    assert await statuses(engine, first, second) == [("partial",), ("partial",)]
+    return (f"SELECT 1 FROM debts WHERE id = {first.id} FOR UPDATE",
+            lambda: cancel(sessions, operation.id),
+            lambda: repay(sessions, person_name=person_name, amount=Decimal("10000")))
+
+
+async def cancel_and_edit(sessions, engine, person_name: str = "Сардор") -> tuple:
+    """«Отменить» и правка одного возврата на два долга: обе сначала блокируют общую операцию, потом её долги."""
+    await issue(sessions, person_name=person_name, amount=Decimal("100000"))
+    await issue(sessions, person_name=person_name, amount=Decimal("50000"))
+    operation = await repay(sessions, person_name=person_name, amount=Decimal("120000"))
+    return (f"SELECT 1 FROM transactions WHERE id = {operation.id} FOR UPDATE",
+            lambda: cancel(sessions, operation.id),
+            lambda: edit(sessions, operation.id, amount=Decimal("130000")))
+
+
+LOCK_PAIRS = {
+    "закрыть всё у человека и править возврат": close_and_edit,
+    "отменить возврат и новый возврат": cancel_and_repay,
+    "отменить и править один возврат": cancel_and_edit,
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("swap", [False, True], ids=["прямо", "наоборот"])
+@pytest.mark.parametrize("pair", LOCK_PAIRS.values(), ids=LOCK_PAIRS.keys())
+async def test_simultaneous_actions_do_not_wait_for_each_other_in_a_circle(sessions, fresh_engine, pair, swap):
+    """Защищает: все действия блокируют записи в одном порядке — сначала операцию, потом долги по дате записи
+    и номеру, — поэтому два действия над общими записями не ждут друг друга по кругу (взаимная блокировка, ошибка
+    PostgreSQL 40P01): оба завершаются или одно — понятным отказом. Сначала действия встают в очередь за первой
+    общей блокировкой, в обоих порядках, затем несколько раз запускаются вместе (вопрос 42)."""
+    lock_sql, *actions = await pair(sessions, fresh_engine)
+    if swap:
+        actions.reverse()
+
+    no_deadlock(await queued(fresh_engine, lock_sql, *actions))
+    for attempt in range(5):  # без остановки: оба действия запускаются вместе
+        _, *actions = await pair(sessions, fresh_engine, person_name=f"Сардор {attempt}")
+        no_deadlock(await asyncio.gather(*(action() for action in actions), return_exceptions=True))
+
+    await assert_one_truth(fresh_engine)
