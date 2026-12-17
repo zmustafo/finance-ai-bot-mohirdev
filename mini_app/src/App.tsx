@@ -154,12 +154,15 @@ export default function App() {
     }
     start()
 
-    // sendBeacon отправляет запрос МГНОВЕННО при закрытии вкладки
-    // Это единственный надёжный способ поймать закрытие страницы
+    // fetch с keepalive доходит и после закрытия вкладки; initData — только в заголовке:
+    // адреса запросов попадают в журналы
     const handleClose = () => {
       if (sessionId && initData) {
-        const url = `/api/session/end?session_id=${sessionId}&init_data=${encodeURIComponent(initData)}`
-        navigator.sendBeacon(url)
+        fetch(`/api/session/end?session_id=${sessionId}`, {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'X-Telegram-Init-Data': initData },
+        }).catch(() => {})
       }
     }
 

@@ -2,10 +2,10 @@
 Session tracking API.
 POST /api/session/start  — открыл мини-апп
 POST /api/session/ping   — активен (каждые 15 сек)
-POST /api/session/end    — закрыл мини-апп (поддерживает sendBeacon)
+POST /api/session/end    — закрыл мини-апп (fetch с keepalive)
 
-Для sendBeacon init_data передаётся как query param т.к.
-sendBeacon не поддерживает кастомные заголовки.
+initData — только в заголовке X-Telegram-Init-Data, как во всех запросах:
+адреса запросов попадают в журналы.
 """
 import json
 from urllib.parse import parse_qsl, unquote
@@ -82,19 +82,14 @@ async def session_ping(
 async def session_end(
     request: Request,
     session_id: int = Query(...),
-    # init_data как query param — для sendBeacon (не поддерживает заголовки)
-    init_data: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    # Стандартный заголовок — для обычных fetch запросов
     x_telegram_init_data: str | None = Header(default=None),
 ):
     """
     Закрытие сессии.
-    Вызывается мгновенно через navigator.sendBeacon при закрытии вкладки.
-    sendBeacon не поддерживает заголовки — initData идёт как ?init_data=...
+    Mini App вызывает его при закрытии вкладки через fetch с keepalive и заголовком.
     """
-    # Определяем источник initData
-    raw_init = x_telegram_init_data or init_data
+    raw_init = x_telegram_init_data
     if not raw_init:
         return {"ok": False, "reason": "no auth"}
 

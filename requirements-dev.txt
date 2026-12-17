@@ -1,0 +1,3 @@
+# Пакеты для тестов: pip install -r requirements-dev.txt (ставит и requirements.txt)
+-r requirements.txt
+pytest==9.2.0
