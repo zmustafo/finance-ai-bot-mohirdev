@@ -1,5 +1,6 @@
 """Сервис долгов (F1, F5, F13): долг, операция и связи пишутся вместе, одной транзакцией базы."""
 import asyncio
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
 
@@ -405,4 +406,194 @@ async def test_totals_by_direction_and_currency_without_netting_or_conversion(se
             ("they_owe", "EUR"): Decimal("500.00")}
         for person_name in ("Камола", "Нодира"):
             assert await service.debt_totals(session, user_id=USER, person_name=person_name) == {}
+    await assert_one_truth(fresh_engine)
+
+
+async def close_person(sessions, **changes):
+    """«Закрыть» весь остаток человека; по умолчанию — всё, что Сардор должен мне в сумах."""
+    params = {"user_id": USER, "direction": "they_owe", "person_name": "Сардор", "currency": "UZS", **changes}
+    async with sessions() as session:
+        return await service.close_person_debts(session, **params)
+
+
+async def close_debt(sessions, debt_id: int):
+    async with sessions() as session:
+        return await service.close_debt(session, user_id=USER, debt_id=debt_id)
+
+
+async def add_legacy(engine, debt, amount: Decimal) -> None:
+    """Часть долга, погашенная раньше без операции, — связь legacy, как её оставит перенос (этап 1б)."""
+    async with engine.begin() as conn:
+        await conn.execute(text(f"INSERT INTO debt_links (debt_id, role, amount, created_at) "
+                                f"VALUES ({debt.id}, 'legacy', {amount}, now())"))
+        await conn.execute(text(f"UPDATE debts SET paid_amount = paid_amount + {amount}, status = 'partial' "
+                                f"WHERE id = {debt.id}"))
+
+
+@contextmanager
+def failing(model, write: str):
+    """Сбой базы на записи этой модели (событие SQLAlchemy) — посреди действия сервиса."""
+    def fail(*_):
+        raise RuntimeError("сбой записи (тест)")
+
+    event.listen(model, write, fail)
+    try:
+        yield
+    finally:
+        event.remove(model, write, fail)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("direction, other_direction, action",
+                         [("they_owe", "i_owe", "receive_return"), ("i_owe", "they_owe", "my_return")])
+async def test_close_person_debts_closes_every_open_debt_with_one_operation(sessions, fresh_engine, direction,
+                                                                            other_direction, action):
+    """Защищает: «Закрыть» весь остаток человека в этой валюте и направлении — одна операция возврата на весь
+    остаток, связанная с каждым открытым долгом на его остаток, в том числе с частично погашенным и со связью
+    legacy; все закрыты, уже закрытый и чужие долги не тронуты (F13, F17; вопрос 24)."""
+    closed = await issue(sessions, direction=direction, amount=Decimal("10000"))
+    await repay(sessions, direction=direction, amount=Decimal("10000"))
+    partly = await issue(sessions, direction=direction, amount=Decimal("50000"))
+    await repay(sessions, direction=direction, amount=Decimal("20000"))
+    untouched = await issue(sessions, direction=direction, amount=Decimal("100000"))
+    old = await issue(sessions, direction=direction, amount=Decimal("80000"))
+    await add_legacy(fresh_engine, old, Decimal("30000"))
+    others = ", ".join(str(debt.id) for debt in [
+        await issue(sessions, direction=direction, person_name="Камола"),
+        await issue(sessions, direction=direction, currency="USD"),
+        await issue(sessions, direction=other_direction),
+        await issue(sessions, direction=direction, user_id=USER + 1)])
+    others_before = await fetch(fresh_engine, f"SELECT * FROM debts WHERE id IN ({others}) ORDER BY id")
+
+    operation = await close_person(sessions, direction=direction)
+
+    assert await links_of(fresh_engine, operation) == [(partly.id, "repayment", Decimal("30000.00")),
+                                                       (untouched.id, "repayment", Decimal("100000.00")),
+                                                       (old.id, "repayment", Decimal("50000.00"))]
+    tx_type, source, category = _ACTION_MAP[action]
+    assert await fetch(fresh_engine, f"SELECT type, source, category, person_name, amount, currency "
+                                     f"FROM transactions WHERE id = {operation.id}") == [
+        (tx_type, source, category, "Сардор", Decimal("180000.00"), "UZS")]
+    assert await fetch(fresh_engine, f"SELECT DISTINCT status FROM debts "
+                                     f"WHERE id IN ({closed.id}, {partly.id}, {untouched.id}, {old.id})") == [("closed",)]
+    assert await fetch(fresh_engine, f"SELECT * FROM debts WHERE id IN ({others}) ORDER BY id") == others_before
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_close_debt_closes_only_this_debt(sessions, fresh_engine):
+    """Защищает: «Закрыть» один долг по номеру — одна операция возврата на его остаток с учётом связи legacy;
+    другие долги человека не тронуты (вариант вопроса 24)."""
+    older = await issue(sessions, amount=Decimal("100000"))
+    newer = await issue(sessions, amount=Decimal("50000"))
+    await add_legacy(fresh_engine, newer, Decimal("10000"))
+
+    operation = await close_debt(sessions, newer.id)
+
+    assert await links_of(fresh_engine, operation) == [(newer.id, "repayment", Decimal("40000.00"))]
+    assert await fetch(fresh_engine, "SELECT id, paid_amount, status FROM debts ORDER BY id") == [
+        (older.id, Decimal("0.00"), "active"), (newer.id, Decimal("50000.00"), "closed")]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_close_with_nothing_to_close_is_refused_and_nothing_changes(sessions, fresh_engine):
+    """Защищает: закрывать нечего — закрытый долг, запись человека без долга, номер, которого нет, человек без
+    открытых долгов в этой валюте и направлении — отказ, в базе ничего не меняется."""
+    debt = await issue(sessions)
+    await repay(sessions, amount=Decimal("100000"))
+    person = await add_person(sessions, "Нодира")
+    await issue(sessions, currency="USD")
+    before = await database(fresh_engine)
+
+    for attempt in (lambda: close_debt(sessions, debt.id), lambda: close_debt(sessions, person.id),
+                    lambda: close_debt(sessions, 10 ** 6), lambda: close_person(sessions),
+                    lambda: close_person(sessions, person_name="Нодира"), lambda: close_person(sessions, direction="i_owe")):
+        with pytest.raises(service.DebtServiceError):
+            await attempt()
+
+    assert await database(fresh_engine) == before
+
+
+NO_AMOUNT = {name: bad for name, bad in BAD_INPUT.items() if "amount" not in bad}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("bad", NO_AMOUNT.values(), ids=NO_AMOUNT.keys())
+async def test_close_person_with_invalid_input_is_refused(sessions, fresh_engine, bad):
+    """Защищает: «Закрыть» по человеку проверяет ввод, как возврат: валюта из списка, направление, имя."""
+    await issue(sessions)
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError):
+        await close_person(sessions, **bad)
+
+    assert await database(fresh_engine) == before
+
+
+NOT_MINE = {  # действие от имени USER над записями USER + 1
+    "закрыть чужой долг": lambda sessions, records: close_debt(sessions, records["debt"]),
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("action", NOT_MINE.values(), ids=NOT_MINE.keys())
+async def test_someone_elses_debt_or_operation_is_not_found_and_nothing_changes(sessions, fresh_engine, action):
+    """Защищает: сервис трогает только записи своего пользователя — чужой долг или операция для него
+    «не найдены», в базе ничего не меняется."""
+    debt = await issue(sessions, user_id=USER + 1)
+    repayment = await repay(sessions, user_id=USER + 1)
+    [(issue_id,)] = await fetch(fresh_engine, f"SELECT transaction_id FROM debt_links "
+                                              f"WHERE debt_id = {debt.id} AND role = 'issue'")
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match="не найден"):
+        await action(sessions, {"debt": debt.id, "issue": issue_id, "repayment": repayment.id})
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("model, write", [(Transaction, "before_insert"), (DebtLink, "before_insert"),
+                                          (Debt, "before_update")], ids=["операция", "связь", "долг"])
+@pytest.mark.parametrize("close", [lambda sessions, debt: close_person(sessions),
+                                   lambda sessions, debt: close_debt(sessions, debt.id)], ids=["человек", "долг"])
+async def test_failure_during_close_rolls_back_everything(sessions, fresh_engine, close, model, write):
+    """Защищает: сбой на любой записи «Закрыть» — операции, связи или изменения долга — откатывает всё действие."""
+    debt = await issue(sessions)
+    await repay(sessions)
+    before = await database(fresh_engine)
+
+    with failing(model, write), pytest.raises(RuntimeError):
+        await close(sessions, debt)
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+async def test_close_waits_for_repayment_in_progress_and_closes_only_the_rest(sessions, fresh_engine):
+    """Защищает: «Закрыть» и возврат одному человеку в одно время — «Закрыть» ждёт, пока возврат держит долг
+    (SELECT … FOR UPDATE), и закрывает только оставшееся: долг не гасится дважды."""
+    debt = await issue(sessions, amount=Decimal("100000"))
+    reached, gate = asyncio.Event(), asyncio.Event()
+
+    class HeldSession(AsyncSession):  # возврат держит блокировку, пока тест не откроет gate
+        async def commit(self):
+            reached.set()
+            await gate.wait()
+            await super().commit()
+
+    repaying = asyncio.create_task(repay(async_sessionmaker(fresh_engine, class_=HeldSession), amount=Decimal("30000")))
+    try:
+        await asyncio.wait_for(reached.wait(), 10)
+        closing = asyncio.create_task(close_person(sessions))
+        await asyncio.sleep(0.5)
+        assert not closing.done(), "«Закрыть» не ждал возврат"
+    finally:
+        gate.set()
+        await repaying
+    operation = await closing
+
+    assert await links_of(fresh_engine, operation) == [(debt.id, "repayment", Decimal("70000.00"))]
+    assert await fetch(fresh_engine, "SELECT paid_amount, status FROM debts") == [(Decimal("100000.00"), "closed")]
     await assert_one_truth(fresh_engine)

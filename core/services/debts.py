@@ -1,9 +1,10 @@
-"""Долги — «одна правда» (F1, F5, F13): долг — строка debts, его выдача и возвраты — операции,
+"""Долги — «одна правда» (F1, F5, F13, F17): долг — строка debts, его выдача и возвраты — операции,
 связанные с ним в debt_links. Всё одного действия пишется одной транзакцией базы с одним commit.
 
 Правила — docs/ARCHITECTURE.md, раздел 3, «Правила «одной правды»». Методы db/repositories/
 сами делают commit, поэтому сервис пишет своими запросами в одной сессии.
 """
+from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal, Optional, get_args
@@ -34,7 +35,7 @@ _OPERATIONS = {
 
 
 class DebtServiceError(ValueError):
-    """Отказ сервиса: неверный ввод или возврат больше остатка. В базе ничего не изменилось."""
+    """Отказ сервиса: неверный ввод, запись не найдена или действие нарушило бы правило. В базе ничего не изменилось."""
 
 
 def _amount(value) -> Decimal:
@@ -51,14 +52,19 @@ def _amount(value) -> Decimal:
     return amount.quantize(_CENT)
 
 
-def _checked_amount(direction, person_name, amount, currency) -> Decimal:
-    """Проверяет ввод до первого запроса к базе; возвращает сумму как Decimal с двумя знаками."""
+def _check_person(direction, person_name, currency) -> None:
+    """Проверяет ввод человека до первого запроса к базе: валюта из списка, направление, имя."""
     if currency not in CURRENCIES:
         raise DebtServiceError(f"Валюта — одна из {', '.join(CURRENCIES)}")
     if direction not in DIRECTIONS:
         raise DebtServiceError("Направление — they_owe (мне должны) или i_owe (я должен)")
     if not isinstance(person_name, str) or not person_name.strip() or len(person_name) > MAX_NAME_LENGTH:
         raise DebtServiceError(f"Имя человека — непустое, до {MAX_NAME_LENGTH} символов")
+
+
+def _checked_amount(direction, person_name, amount, currency) -> Decimal:
+    """Проверяет ввод до первого запроса к базе; возвращает сумму как Decimal с двумя знаками."""
+    _check_person(direction, person_name, currency)
     return _amount(amount)
 
 
@@ -67,6 +73,32 @@ def _status(amount: Decimal, repaid: Decimal) -> str:
     if repaid <= 0:
         return DebtStatus.ACTIVE.value
     return DebtStatus.CLOSED.value if repaid >= amount else DebtStatus.PARTIAL.value
+
+
+def _person(user_id: int, direction: str, person_name: str, currency: str) -> tuple:
+    """Условия выборки: не удалённые долги человека у этого пользователя в этой валюте и направлении."""
+    return (Debt.user_id == user_id, Debt.direction == direction, Debt.person_name == person_name,
+            Debt.currency == currency, Debt.is_active.is_(True))
+
+
+@asynccontextmanager
+async def _one_transaction(session: AsyncSession):
+    """Всё действие — одна транзакция базы: commit в конце, при любой ошибке — rollback, в базе ничего не меняется."""
+    try:
+        yield
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+
+
+async def _locked_debts(session: AsyncSession, *conditions) -> list[Debt]:
+    """Долги в порядке погашения — по дате записи, при равной дате по номеру, — заблокированные до конца
+    транзакции (SELECT … FOR UPDATE): одновременное действие ждёт и потом видит новый остаток. Все действия
+    блокируют долги в этом порядке, после своей операции, поэтому не ждут друг друга по кругу."""
+    return list((await session.scalars(
+        select(Debt).where(*conditions).order_by(Debt.created_at, Debt.id)
+        .with_for_update().execution_options(populate_existing=True))).all())
 
 
 async def _repaid(session: AsyncSession, debt_ids: list[int]) -> dict[int, Decimal]:
@@ -81,6 +113,15 @@ async def _repaid(session: AsyncSession, debt_ids: list[int]) -> dict[int, Decim
     return {**dict.fromkeys(debt_ids, Decimal(0)), **dict(rows.tuples().all())}
 
 
+async def _refresh(session: AsyncSession, debts) -> None:
+    """Пересчитывает paid_amount и статус долгов по их связям — правило «одной правды»."""
+    await session.flush()
+    repaid = await _repaid(session, [debt.id for debt in debts])
+    for debt in debts:
+        debt.paid_amount = repaid[debt.id]
+        debt.status = _status(debt.amount, repaid[debt.id])
+
+
 def _operation(role: DebtLinkRole, *, user_id: int, direction: str, person_name: str,
                amount: Decimal, currency: str, description: Optional[str]) -> Transaction:
     tx_type, source, category = _OPERATIONS[(role, direction)]
@@ -88,12 +129,22 @@ def _operation(role: DebtLinkRole, *, user_id: int, direction: str, person_name:
                        description=description, source=source, person_name=person_name, date=now_tashkent())
 
 
+async def _write_repayment(session: AsyncSession, operation: Transaction, parts) -> Transaction:
+    """Пишет операцию возврата и её связи с долгами (parts — пары «долг, сумма») и пересчитывает эти долги."""
+    session.add(operation)
+    await session.flush()
+    session.add_all([DebtLink(debt_id=debt.id, transaction_id=operation.id, role=DebtLinkRole.REPAYMENT.value,
+                              amount=part) for debt, part in parts])
+    await _refresh(session, [debt for debt, _ in parts])
+    return operation
+
+
 async def issue_debt(session: AsyncSession, *, user_id: int, direction: str, person_name: str, amount,
                      currency: str, due_date: Optional[datetime] = None,
                      description: Optional[str] = None) -> Debt:
     """Дать (they_owe) или взять (i_owe) в долг: новый документ долга, операция и связь issue на всю сумму."""
     amount = _checked_amount(direction, person_name, amount, currency)
-    try:
+    async with _one_transaction(session):
         debt = Debt(user_id=user_id, direction=direction, person_name=person_name, amount=amount,
                     paid_amount=Decimal(0), currency=currency, due_date=due_date, description=description,
                     status=DebtStatus.ACTIVE.value)
@@ -105,10 +156,6 @@ async def issue_debt(session: AsyncSession, *, user_id: int, direction: str, per
         await session.flush()
         session.add(DebtLink(debt_id=debt.id, transaction_id=operation.id, role=DebtLinkRole.ISSUE.value,
                              amount=amount))
-        await session.commit()
-    except Exception:
-        await session.rollback()
-        raise
     return debt
 
 
@@ -121,16 +168,9 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
     person_name, как в DebtRepository.get_by_person.
     """
     amount = _checked_amount(direction, person_name, amount, currency)
-    try:
-        # Блокировка в порядке погашения: одновременный возврат ждёт и потом видит новый остаток.
-        debts = (await session.scalars(
-            select(Debt)
-            .where(Debt.user_id == user_id, Debt.direction == direction, Debt.person_name == person_name,
-                   Debt.currency == currency, Debt.is_active.is_(True),
-                   Debt.status.in_(_OPEN))
-            .order_by(Debt.created_at, Debt.id)
-            .with_for_update()
-            .execution_options(populate_existing=True))).all()
+    async with _one_transaction(session):
+        debts = await _locked_debts(session, *_person(user_id, direction, person_name, currency),
+                                    Debt.status.in_(_OPEN))
         repaid = await _repaid(session, [debt.id for debt in debts])
         parts, left = [], amount
         for debt in debts:
@@ -140,23 +180,45 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
                 left -= part
         if left > 0:
             raise DebtServiceError(f"Возврат больше остатка: осталось {amount - left} {currency}")
-
-        operation = _operation(DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction,
-                               person_name=person_name, amount=amount, currency=currency, description=description)
-        session.add(operation)
-        await session.flush()
-        session.add_all([DebtLink(debt_id=debt.id, transaction_id=operation.id, role=DebtLinkRole.REPAYMENT.value,
-                                  amount=part) for debt, part in parts])
-        await session.flush()
-        repaid = await _repaid(session, [debt.id for debt, _ in parts])
-        for debt, _ in parts:
-            debt.paid_amount = repaid[debt.id]
-            debt.status = _status(debt.amount, repaid[debt.id])
-        await session.commit()
-    except Exception:
-        await session.rollback()
-        raise
+        operation = await _write_repayment(session, _operation(
+            DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction, person_name=person_name, amount=amount,
+            currency=currency, description=description), parts)
     return operation
+
+
+async def close_debt(session: AsyncSession, *, user_id: int, debt_id: int,
+                     description: Optional[str] = None) -> Transaction:
+    """«Закрыть» один долг по номеру: одна операция возврата на весь его остаток (F13, F17; вариант вопроса 24)."""
+    async with _one_transaction(session):
+        debts = await _locked_debts(session, Debt.id == debt_id, Debt.user_id == user_id, Debt.is_active.is_(True))
+        if not debts:
+            raise DebtServiceError("Долг не найден")
+        operation = await _close(session, debts, description)
+    return operation
+
+
+async def close_person_debts(session: AsyncSession, *, user_id: int, direction: str, person_name: str,
+                             currency: str, description: Optional[str] = None) -> Transaction:
+    """«Закрыть» весь остаток человека в этой валюте и направлении: одна операция возврата, связанная с каждым
+    открытым долгом на его остаток (F13, F17; вариант вопроса 24)."""
+    _check_person(direction, person_name, currency)
+    async with _one_transaction(session):
+        debts = await _locked_debts(session, *_person(user_id, direction, person_name, currency),
+                                    Debt.status.in_(_OPEN))
+        operation = await _close(session, debts, description)
+    return operation
+
+
+async def _close(session: AsyncSession, debts: list[Debt], description: Optional[str]) -> Transaction:
+    """Одна операция возврата на весь остаток долгов, по связи с каждым на его остаток; закрывать нечего — отказ."""
+    repaid = await _repaid(session, [debt.id for debt in debts])
+    parts = [(debt, debt.amount - repaid[debt.id]) for debt in debts if debt.amount > repaid[debt.id]]
+    if not parts:
+        raise DebtServiceError("Закрывать нечего: остатка нет")
+    debt = parts[0][0]
+    return await _write_repayment(session, _operation(
+        DebtLinkRole.REPAYMENT, user_id=debt.user_id, direction=debt.direction, person_name=debt.person_name,
+        amount=sum(part for _, part in parts), currency=debt.currency, description=description), parts)
 
 
 async def debt_totals(session: AsyncSession, *, user_id: int,
