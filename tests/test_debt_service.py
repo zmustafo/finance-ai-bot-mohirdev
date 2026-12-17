@@ -978,3 +978,44 @@ async def test_failure_during_debt_delete_rolls_back_everything(sessions, fresh_
         await delete_debt(sessions, debt.id)
 
     assert await database(fresh_engine) == before
+
+
+async def not_migrated(sessions, engine) -> dict:
+    """Долги, где paid_amount в строке не равен сумме связей: старый долг Сардора до переноса (этап 1б) — погашено
+    60 000, связей нет; и долг Камолы, по которому старый канал v0.9.0 записал ещё 60 000 мимо связей."""
+    async with sessions() as session:
+        old = Debt(user_id=USER, direction="they_owe", person_name="Сардор", amount=Decimal("100000"),
+                   paid_amount=Decimal("60000"), currency="UZS", status="partial")
+        session.add(old)
+        await session.commit()
+    debt = await issue(sessions, person_name="Камола")
+    repayment = await repay(sessions, person_name="Камола")
+    async with engine.begin() as conn:
+        await conn.execute(text(f"UPDATE debts SET paid_amount = paid_amount + 60000 WHERE id = {debt.id}"))
+    return {"old": old.id, "issue": await issue_operation(engine, debt), "repayment": repayment.id}
+
+
+NOT_MIGRATED = {
+    "возврат части": lambda sessions, records: repay(sessions, amount=Decimal("10000")),
+    "закрыть долг": lambda sessions, records: close_debt(sessions, records["old"]),
+    "закрыть всё у человека": lambda sessions, records: close_person(sessions),
+    "отменить возврат": lambda sessions, records: cancel(sessions, records["repayment"]),
+    "удалить возврат": lambda sessions, records: delete(sessions, records["repayment"]),
+    "править сумму возврата": lambda sessions, records: edit(sessions, records["repayment"], amount=Decimal("40000")),
+    "править сумму выдачи": lambda sessions, records: edit(sessions, records["issue"], amount=Decimal("95000")),
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("action", NOT_MIGRATED.values(), ids=NOT_MIGRATED.keys())
+async def test_debt_whose_paid_amount_differs_from_links_is_refused(sessions, fresh_engine, action):
+    """Защищает: сервис не меняет долг, где paid_amount в строке не равен сумме связей, — старый долг до переноса
+    или погашенный старым каналом мимо связей: остаток по связям завысил бы долг, а пересчёт стёр бы погашенное.
+    Отказ «сначала перенос», в базе ничего не меняется (по независимой проверке)."""
+    records = await not_migrated(sessions, fresh_engine)
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match="до переноса"):
+        await action(sessions, records)
+
+    assert await database(fresh_engine) == before

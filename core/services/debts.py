@@ -115,6 +115,18 @@ async def _repaid(session: AsyncSession, debt_ids: list[int]) -> dict[int, Decim
     return {**dict.fromkeys(debt_ids, Decimal(0)), **dict(rows.tuples().all())}
 
 
+async def _checked_repaid(session: AsyncSession, debts: list[Debt]) -> dict[int, Decimal]:
+    """Сколько возвращено по каждому долгу по связям, если paid_amount в строке с этим совпадает. У старого долга
+    до переноса (этап 1б) или погашенного старым каналом мимо связей не совпадает: остаток по связям завысил бы
+    долг, а пересчёт стёр бы погашенное — отказ."""
+    repaid = await _repaid(session, [debt.id for debt in debts])
+    for debt in debts:
+        if debt.paid_amount != repaid[debt.id]:
+            raise DebtServiceError(f"Долг записан до переноса старых записей: погашено {debt.paid_amount} "
+                                   f"{debt.currency}, по связям — {repaid[debt.id]}; сначала перенос (этап 1б)")
+    return repaid
+
+
 async def _paid(session: AsyncSession, debt: Debt) -> Decimal:
     """Погашено по долгу — большее из суммы по связям и paid_amount в строке: у старого долга до переноса связей нет."""
     return max((await _repaid(session, [debt.id]))[debt.id], debt.paid_amount)
@@ -194,7 +206,7 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
     async with _one_transaction(session):
         debts = await _locked_debts(session, *_person(user_id, direction, person_name, currency),
                                     Debt.status.in_(_OPEN))
-        parts = _allocate(debts, await _repaid(session, [debt.id for debt in debts]), amount, currency)
+        parts = _allocate(debts, await _checked_repaid(session, debts), amount, currency)
         operation = await _write_repayment(session, _operation(
             DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction, person_name=person_name, amount=amount,
             currency=currency, description=description), parts)
@@ -226,7 +238,7 @@ async def close_person_debts(session: AsyncSession, *, user_id: int, direction: 
 
 async def _close(session: AsyncSession, debts: list[Debt], description: Optional[str]) -> Transaction:
     """Одна операция возврата на весь остаток долгов, по связи с каждым на его остаток; закрывать нечего — отказ."""
-    repaid = await _repaid(session, [debt.id for debt in debts])
+    repaid = await _checked_repaid(session, debts)
     parts = [(debt, debt.amount - repaid[debt.id]) for debt in debts if debt.amount > repaid[debt.id]]
     if not parts:
         raise DebtServiceError("Закрывать нечего: остатка нет")
@@ -256,6 +268,7 @@ async def _locked_operation(session: AsyncSession, user_id: int,
 async def _deactivate(session: AsyncSession, operation: Transaction, links: list[DebtLink]) -> None:
     """Снимает возврат: связи остаются, но не считаются; его долги пересчитываются."""
     debts = await _locked_debts(session, Debt.id.in_([link.debt_id for link in links]))
+    await _checked_repaid(session, debts)
     operation.is_active = False
     await _refresh(session, debts)
 
@@ -296,9 +309,9 @@ async def edit_operation(session: AsyncSession, *, user_id: int, transaction_id:
 
 
 async def _change_issue(session: AsyncSession, operation: Transaction, link: DebtLink, amount: Decimal) -> None:
-    """Новая сумма выдачи — новая сумма долга и связи issue, но не ниже погашенного: в строке и по связям."""
+    """Новая сумма выдачи — новая сумма долга и связи issue, но не ниже погашенного."""
     [debt] = await _locked_debts(session, Debt.id == link.debt_id)
-    repaid = await _paid(session, debt)
+    repaid = (await _checked_repaid(session, [debt]))[debt.id]
     if amount < repaid:
         raise DebtServiceError(f"Сумма выдачи меньше погашенного: погашено {repaid} {debt.currency}")
     operation.amount = link.amount = debt.amount = amount
@@ -314,6 +327,7 @@ async def _reallocate(session: AsyncSession, operation: Transaction, links: list
     if len(people) != 1:
         raise DebtServiceError("Связи операции ведут к долгам разных людей или валют — сумму не поправить")
     debts = await _locked_debts(session, or_(and_(*_person(*people.pop())), Debt.id.in_([d.id for d in linked])))
+    await _checked_repaid(session, debts)
     for link in links:
         await session.delete(link)
     await session.flush()  # пара «долг — операция» уникальна: старые связи удаляются до записи новых
