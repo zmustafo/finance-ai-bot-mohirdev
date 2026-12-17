@@ -111,6 +111,15 @@ def _return_fits(debt: Row, operation: Row) -> bool:
             and debt.currency == operation.currency and debt.created_at <= operation.created_at)
 
 
+def _open_then(debt: Row, operation: Row, returns: list[Row], covered: dict[int, Decimal]) -> bool:
+    """Был ли долг наверняка открыт, когда бот записал возврат: даже если более ранние возвраты с person_name,
+    которые к нему подходят (вид 7: /pay гасил выбранный долг), гасили именно его, остаток был. Иначе долг мог
+    быть уже закрыт, и бот гасил другой."""
+    earlier = sum((other.amount for other in returns if other.person_name is not None
+                   and other.created_at < operation.created_at and _return_fits(debt, other)), Decimal(0))
+    return covered[debt.id] + earlier < debt.amount
+
+
 def _link_issues(plan: Plan, debts: list[Row], free: list[Row], issued: set[int]) -> list[Row]:
     """Виды 1, 3, 6: выдача связывается с долгом, только если они подходят друг другу однозначно. Возвращает
     операции, которые остались свободными."""
@@ -141,18 +150,20 @@ def _link_issues(plan: Plan, debts: list[Row], free: list[Row], issued: set[int]
 def _link_repayments(plan: Plan, debts: list[Row], free: list[Row], covered: dict[int, Decimal]) -> list[Row]:
     """Виды 2 и 7: возврат связывается с долгом человека, у которого paid_amount ещё не покрыт связями, — не больше
     непокрытой части; остаток возврата — переплата, без связи. Сначала возвраты бота: они точно вошли в paid_amount.
-    Бот гасил самый новый открытый долг человека — из нескольких подходящих берётся он; возврат с person_name
-    к нескольким долгам неоднозначен, ни к одному — идёт в документы вида 5. Удалённый долг забирает возврат
-    в отчёт по тому же правилу: по нему погашено больше, чем покрыто связями, — иначе возврат его не гасил
-    (так у скрытой записи человека вида 4 с суммой 0). Возвращает свободные операции."""
+    Бот гасил самый новый открытый долг человека — из нескольких подходящих берётся он, если наверняка был открыт
+    в момент возврата, иначе возврат неоднозначен. Возврат с person_name к нескольким долгам неоднозначен,
+    ни к одному — идёт в документы вида 5. Удалённый долг забирает возврат в отчёт по тому же правилу: по нему
+    погашено больше, чем покрыто связями, — иначе возврат его не гасил (так у скрытой записи человека вида 4
+    с суммой 0). Возвращает свободные операции."""
     returns = sorted((op for op in free if KIND[op.source][0] == REPAYMENT),
                      key=lambda op: (op.person_name is not None, op.created_at, op.id))
     taken = set()
     for op in returns:
         fit = [debt for debt in debts
                if debt.is_active and _paid(debt) > covered[debt.id] and _return_fits(debt, op)]
-        if op.person_name is None and fit:
-            fit = [max(fit, key=lambda debt: (debt.created_at, debt.id))]
+        if op.person_name is None and len(fit) > 1:
+            newest = max(fit, key=lambda debt: (debt.created_at, debt.id))
+            fit = [newest] if _open_then(newest, op, returns, covered) else fit
         if len(fit) == 1:
             part = min(op.amount, _paid(fit[0]) - covered[fit[0].id])
             plan.link(fit[0].id, op.id, REPAYMENT, part)

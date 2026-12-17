@@ -428,3 +428,37 @@ async def test_deleted_person_record_does_not_take_mini_app_returns(v090_db_url,
     async with AsyncSession(v090_engine) as session:
         assert await service.debt_totals(session, user_id=A) == EXPECTED_TOTALS[A]
     assert section(out, "Операции к удалённым долгам") == DRY_RUN_REPORT["Операции к удалённым долгам"]
+
+
+@pytest.mark.anyio
+async def test_bot_return_is_not_linked_to_debt_closed_through_api(v090_db_url, v090_engine):
+    """Находка независимой проверки, «средняя». Защищает «связь — только однозначно» (раздел 3): у Ферузы два
+    долга через POST /api/debts/ (вид 6); новый закрыт целиком через /pay (вид 7), потом бот («📥 Приход»)
+    погасил часть старого — новый был уже закрыт. Скрипт отдавал возврат бота самому новому долгу, где
+    paid_amount ещё не покрыт связями, — закрытому через /pay, и «Отменить» этого возврата потом изменил бы
+    не тот долг. Теперь такой возврат неоднозначен и назван в отчёте, а paid_amount покрыт связью legacy."""
+    at, hour, second = V090_T0 + 10 * DAY, timedelta(hours=1), timedelta(seconds=1)
+    given, returned = V090_DEBT_OPERATIONS["debt_given"], V090_DEBT_OPERATIONS["debt_returned"]
+    async with v090_engine.begin() as conn:
+        for amount, paid, status, created in ((D(100000), D(30000), "partial", at),
+                                              (D(50000), D(50000), "closed", at + hour)):
+            await conn.execute(Debt.__table__.insert().values(
+                user_id=A, direction="they_owe", person_name="Феруза", amount=amount, paid_amount=paid,
+                currency="UZS", status=status, created_at=created))
+            await conn.execute(Transaction.__table__.insert().values(
+                user_id=A, type=given[0], amount=amount, currency="UZS", category=given[1], source="debt_given",
+                person_name="Феруза", date=created, created_at=created + second))
+        await conn.execute(Transaction.__table__.insert().values(  # /pay закрыл новый долг
+            user_id=A, type=returned[0], amount=D(50000), currency="UZS", category=returned[1],
+            source="debt_returned", person_name="Феруза", date=at + 2 * hour, created_at=at + 2 * hour))
+        await conn.execute(Transaction.__table__.insert().values(  # бот: новый уже закрыт — гасит старый
+            user_id=A, type=returned[0], amount=D(30000), currency="UZS", category=returned[1],
+            source="debt_returned", description="Вернул долг: Феруза", date=at + 3 * hour, created_at=at + 3 * hour))
+
+    out = await migrate.run(v090_db_url, apply=True)
+
+    repaid = {(row[2], row[3]) for row in await links(v090_engine) if row[1] == "Феруза" and row[5] == "repayment"}
+    assert (D(50000), "Вернул долг: Феруза") not in repaid  # возврат бота — к долгу, закрытому через /pay
+    assert (D(100000), "Феруза") not in repaid  # /pay — к старому долгу
+    await assert_migrated(v090_engine)
+    assert "«Вернул долг: Феруза» — мне вернули 30 000 UZS — неоднозначно" in out
