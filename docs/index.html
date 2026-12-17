@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance AI Bot — прототип экрана «Долги»</title>
+<style>
+  :root { color-scheme: light dark; --accent: #4f46e5; --on-accent: #fff; --muted: #5b6170; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #818cf8; --on-accent: #0b0d14; --muted: #a3a9b8; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 40px; }
+  h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 12px; }
+  .button { display: inline-block; padding: 12px 20px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; margin: 28px 0; }
+  figure { margin: 0; }
+  img { display: block; width: 100%; max-width: 390px; height: auto; margin: 0 auto; border-radius: 16px; border: 1px solid rgba(127, 127, 127, .35); }
+  figcaption { margin-top: 8px; text-align: center; color: var(--muted); font-size: .95em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Finance AI Bot — прототип экрана «Долги»</h1>
+  <p>Прототип экрана «Долги» Telegram-бота для учёта личных финансов, на вымышленных данных, — для проверяющих и всех, кто хочет посмотреть экран без Telegram. Это не работающий бот: код бота — в репозитории <a href="https://github.com/zmustafo/finance-ai-bot-mohirdev">github.com/zmustafo/finance-ai-bot-mohirdev</a>.</p>
+  <p><a class="button" href="design/dolgi-prototype.html">Открыть прототип</a></p>
+  <div class="shots">
+    <figure>
+      <img src="design/screens/01-list-dark.png" width="390" height="844" alt="Список долгов в тёмной теме: сверху итоги «Мне должны» и «Я должен» по валютам, ниже шесть человек в группах «Мне должны», «Я должен» и «Без долгов», внизу кнопка «Новый долг».">
+      <figcaption>Список, тёмная тема</figcaption>
+    </figure>
+    <figure>
+      <img src="design/screens/04-person-light.png" width="390" height="844" alt="Карточка человека в светлой теме: Тимур должен 1 500 000 UZS и 100 USD — два долга в разных валютах, у каждого кнопки «Частично» и «Закрыть»; ниже история операций.">
+      <figcaption>Карточка человека: две валюты, светлая тема</figcaption>
+    </figure>
+    <figure>
+      <img src="design/screens/10-list-uz-light.png" width="390" height="844" alt="Тот же список на узбекском, светлая тема: заголовок «Qarzlar», итоги «Menga qarzdor» и «Men qarzdorman», внизу кнопка «Yangi qarz».">
+      <figcaption>Список на узбекском, светлая тема</figcaption>
+    </figure>
+  </div>
+  <p><strong>Данные вымышленные:</strong> имена, суммы и даты придуманы.</p>
+  <p lang="uz">«Qarzlar» ekranining prototipi: ma'lumotlar o'ylab topilgan, bu ishlaydigan bot emas — bot kodi repozitoriyda.</p>
+</main>
+</body>
+</html>
