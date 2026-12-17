@@ -29,3 +29,4 @@
 - [x] Phase 2 (Research): пилот «Долги» — `docs/RESEARCH.md`, итог проверки ИИ-модели и вопросы № 9–11 в `docs/OPEN_QUESTIONS.md` (0.9.0)
 - [x] Phase 3, прототип экрана «Долги»: `docs/design/dolgi-prototype.html`, README папки и 10 скриншотов; решение о токенах в `docs/decisions.md`, вопросы № 12–17 (0.9.0)
 - [x] Phase 3 (Planning): PRD 0.2, `docs/ARCHITECTURE.md`, `docs/STAGES.md`, 7 решений в `docs/decisions.md`, вопросы № 18–20 в `docs/OPEN_QUESTIONS.md` (0.9.0)
+- [x] Хук журнала — правки по независимой проверке: блоки узнаются по точному формату, на месте вырезанного — строка `[service block not saved: N lines]`, при сомнении — заглушка, фильтр только для `claude-code` (0.9.0)
