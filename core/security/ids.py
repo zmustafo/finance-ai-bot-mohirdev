@@ -120,17 +120,18 @@ def record_auth_failure(ip: str) -> None:
         _block_ip(ip, "Too many failed auth attempts", _BLOCK_DURATION_SEC)
 
 
-def record_honeypot_hit(ip: str, path: str) -> None:
+def record_honeypot_hit(ip: str, trap: str) -> None:
     """
     Любое обращение к honeypot-эндпоинту = немедленная долгосрочная блокировка.
     Нормальный пользователь никогда не обратится к /api/admin, /phpMyAdmin и т.д.
+    trap — сработавшая ловушка (адрес из списка или признак вроде .php), а не адрес запроса.
     """
-    logger.warning("IDS: HONEYPOT HIT from %s → %s", ip, path)
+    logger.warning("IDS: HONEYPOT HIT from %s → %s", ip, trap)
     _event_counts["honeypot_hit"] += 1
-    _block_ip(ip, f"Honeypot triggered: {path}", _HONEYPOT_BLOCK_SEC)
+    _block_ip(ip, f"Honeypot triggered: {trap}", _HONEYPOT_BLOCK_SEC)
 
 
-def record_scan_hit(ip: str, path: str) -> None:
+def record_scan_hit(ip: str) -> None:
     """
     Фиксирует обращение к несуществующему пути.
     Блокирует если IP слишком активно сканирует.
@@ -143,7 +144,7 @@ def record_scan_hit(ip: str, path: str) -> None:
     _event_counts["scan_hit"] += 1
 
     if len(recent) >= _SCAN_LIMIT:
-        _block_ip(ip, f"URL scanning detected (last: {path})", _BLOCK_DURATION_SEC)
+        _block_ip(ip, "URL scanning detected", _BLOCK_DURATION_SEC)
 
 
 def get_stats() -> dict:

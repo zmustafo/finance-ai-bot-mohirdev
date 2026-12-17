@@ -21,12 +21,12 @@ def clock(monkeypatch):
 def test_records_older_than_their_window_are_removed(clock):
     """Защищает: запись об адресе удаляется после её окна, даже если адрес больше не приходит."""
     IDS.record_auth_failure("198.51.100.1")
-    IDS.record_scan_hit("198.51.100.2", "/api/x")
+    IDS.record_scan_hit("198.51.100.2")
     IDS._block_ip("198.51.100.3", "test", 10)
     api_main._is_rate_limited("198.51.100.4", "/api/x")
 
     clock.value += 3600
-    IDS.record_scan_hit("198.51.100.9", "/api/x")
+    IDS.record_scan_hit("198.51.100.9")
     api_main._is_rate_limited("198.51.100.9", "/api/x")
 
     assert "198.51.100.1" not in IDS._auth_failures
@@ -40,7 +40,7 @@ def test_stores_do_not_grow_with_every_new_address(clock, caplog):
     caplog.set_level(logging.ERROR, logger="core.security.ids")
     stores = {
         "auth": (IDS._auth_failures, IDS.record_auth_failure),
-        "scan": (IDS._scan_hits, lambda ip: IDS.record_scan_hit(ip, "/api/x")),
+        "scan": (IDS._scan_hits, IDS.record_scan_hit),
         "blocks": (IDS._blocked_ips, lambda ip: IDS._block_ip(ip, "test", 900)),
         "rate": (api_main._rate_store, lambda ip: api_main._is_rate_limited(ip, "/api/x")),
     }

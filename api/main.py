@@ -170,12 +170,13 @@ async def security_middleware(request: Request, call_next):
     # 1. IDS блокировка
     blocked, reason = IDS.is_blocked(ip)
     if blocked:
-        logger.warning("IDS: blocked %s (%s) → %s", ip, reason, path)
+        logger.warning("IDS: blocked %s (%s)", ip, reason)
         return JSONResponse(status_code=403, content={"detail": "Access denied"})
 
-    # 2. Honeypot
-    if path in _HONEYPOT_PATHS or any(p in path for p in _SCAN_PATTERNS):
-        IDS.record_honeypot_hit(ip, path)
+    # 2. Honeypot: в журнал — сработавшая ловушка, а не адрес запроса (в нём бывает текст пользователя)
+    trap = path if path in _HONEYPOT_PATHS else next((p for p in _SCAN_PATTERNS if p in path), None)
+    if trap:
+        IDS.record_honeypot_hit(ip, trap)
         return JSONResponse(status_code=404, content={"detail": "Not found"})
 
     # 3. Admin IP whitelist — проверяем ДО rate limit
@@ -197,19 +198,20 @@ async def security_middleware(request: Request, call_next):
     try:
         response: Response = await call_next(request)
     except Exception as exc:
-        logger.error("Unhandled exception in %s: %s", path, exc, exc_info=True)
+        route = getattr(request.scope.get("route"), "path", "?")  # шаблон маршрута: в адресе бывают имена
+        logger.error("Unhandled exception in %s %s: %s", request.method, route, exc, exc_info=True)
         return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
     # 6. Детектор 404-сканирования: считаем только неизвестные адреса от запросов без подписи
-    #    Telegram. 404 существующего маршрута (запись не найдена) и запросы Mini App с подписью
-    #    (в том числе имя с «/», которое не совпадает ни с одним маршрутом) — обычная работа.
+    #    Telegram. 404 существующего маршрута (запись не найдена) и запросы Mini App с подписью,
+    #    даже устаревшей (в том числе имя с «/», которое не совпадает ни с одним маршрутом), — обычная работа.
     if (
         response.status_code == 404
         and path.startswith("/api/")
         and request.scope.get("route") is None
-        and _verify_telegram_data(request.headers.get("X-Telegram-Init-Data", "")) is None
+        and _verify_telegram_data(request.headers.get("X-Telegram-Init-Data", ""), max_age_sec=None) is None
     ):
-        IDS.record_scan_hit(ip, path)
+        IDS.record_scan_hit(ip)
 
     # 7. Security headers
     response.headers["X-Content-Type-Options"] = "nosniff"

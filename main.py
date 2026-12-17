@@ -94,11 +94,17 @@ async def run_webhook():
     scheduler.start()
     logging.info("Scheduler started (webhook mode).")
 
+    if not settings.forwarded_allow_ips:
+        logging.warning(
+            "FORWARDED_ALLOW_IPS не задан: за прокси все пользователи получат адрес прокси — общий лимит "
+            "запросов и общую блокировку, вместе с вебхуком. Задай адрес прокси (docs/DEPLOY.md)."
+        )
     api_config = uvicorn.Config(
         app,
         host=settings.app_host,
         port=_PORT,
         log_level="info",
+        access_log=False,  # журнал запросов не ведём: в адресах бывают имена
         **proxy_args(),
     )
     server = uvicorn.Server(api_config)

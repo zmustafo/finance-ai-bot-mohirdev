@@ -1,4 +1,5 @@
-"""Секрет вебхука Telegram передаёт в заголовке X-Telegram-Bot-Api-Secret-Token, а не в адресе."""
+"""Режим вебхука: секрет Telegram передаёт в заголовке X-Telegram-Bot-Api-Secret-Token, а не в адресе;
+сервер не ведёт журнал запросов и предупреждает при запуске, если не задан доверенный прокси."""
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -81,3 +82,24 @@ async def test_webhook_mode_does_not_start_without_secret(startup, monkeypatch):
     with pytest.raises(SystemExit, match="WEBHOOK_SECRET"):
         await app_main.run_webhook()
     startup.set_webhook.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_webhook_server_keeps_no_request_log(startup, monkeypatch):
+    """Защищает: сервер в режиме вебхука не ведёт журнал запросов: в адресах запросов бывают имена."""
+    monkeypatch.setattr(settings, "webhook_secret", SECRET)
+    configs = []
+    monkeypatch.setattr(uvicorn, "Server", lambda config: configs.append(config) or SimpleNamespace(serve=AsyncMock()))
+    await app_main.run_webhook()
+    assert configs[0].access_log is False
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("trusted, warned", [("", True), ("203.0.113.1", False)], ids=["not-set", "set"])
+async def test_webhook_start_warns_when_trusted_proxy_is_not_set(startup, monkeypatch, caplog, trusted, warned):
+    """Защищает: без FORWARDED_ALLOW_IPS запуск вебхука предупреждает в журнале, что за прокси у всех
+    пользователей будет один адрес; с настройкой — не предупреждает."""
+    monkeypatch.setattr(settings, "webhook_secret", SECRET)
+    monkeypatch.setattr(settings, "forwarded_allow_ips", trusted)
+    await app_main.run_webhook()
+    assert ("FORWARDED_ALLOW_IPS" in caplog.text) is warned

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from html import escape
 from typing import Optional
 
 from aiogram.types import BufferedInputFile
@@ -125,7 +126,7 @@ async def create_transaction_report(
         user_id=user_id,
         file_bytes=buf.getvalue(),
         filename=filename,
-        caption=f"📊 Отчёт по транзакциям — {body.period_label}\n"
+        caption=f"📊 Отчёт по транзакциям — {escape(body.period_label)}\n"
                 f"Всего операций: {len(transactions)}",
         report_kwargs={
             "type": "transactions",
@@ -158,7 +159,7 @@ async def create_debt_report(
         user_id=user_id,
         file_bytes=buf.getvalue(),
         filename=filename,
-        caption=f"🤝 Отчёт по долгу — {person_name}\nОпераций: {len(transactions)}",
+        caption=f"🤝 Отчёт по долгу — {escape(person_name)}\nОпераций: {len(transactions)}",
         report_kwargs={
             "type": "debts",
             "period_label": person_name,

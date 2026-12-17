@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from config.settings import settings
+from config.settings import Settings, settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -16,6 +16,13 @@ async def test_request_without_init_data_is_rejected_in_debug_mode(make_client, 
     async with make_client() as client:
         response = await client.get("/api/debts/persons")
     assert response.status_code == 401
+
+
+def test_start_does_not_need_owner_id(monkeypatch):
+    """Защищает: запуску не нужен номер владельца (OWNER_TELEGRAM_ID): вход только по подписи Telegram,
+    номер владельца входа не даёт ни в каком режиме."""
+    monkeypatch.delenv("OWNER_TELEGRAM_ID", raising=False)
+    Settings(_env_file=None)  # без .env: только вымышленные настройки тестов
 
 
 def test_compose_publishes_ports_only_on_this_machine():

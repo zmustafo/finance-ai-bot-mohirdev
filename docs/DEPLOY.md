@@ -15,7 +15,6 @@ Railway → твой проект → сервис бота → Variables. По�
 
 ```
 BOT_TOKEN=токен_от_BotFather
-OWNER_TELEGRAM_ID=твой_telegram_id
 ANTHROPIC_API_KEY=ключ_Anthropic_API
 DATABASE_URL=postgresql+asyncpg://user:password@host:5432/dbname
 WEBHOOK_URL=https://ТВОЁ-ПРИЛОЖЕНИЕ.railway.app

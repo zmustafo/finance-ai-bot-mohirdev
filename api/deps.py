@@ -23,10 +23,11 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-def _verify_telegram_data(init_data: str) -> int | None:
+def _verify_telegram_data(init_data: str, max_age_sec: int | None = _AUTH_DATE_MAX_AGE_SEC) -> int | None:
     """
     Проверяет подпись Telegram WebApp initData.
     Возвращает user_id если подпись верна И не устарела, иначе None.
+    max_age_sec=None — только подпись, без срока: так устаревшая подпись отличается от неверной.
     https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
 
     БЕЗ проверки auth_date атакующий, перехвативший заголовок X-Telegram-Init-Data
@@ -49,7 +50,7 @@ def _verify_telegram_data(init_data: str) -> int | None:
             return None
 
         age = int(time.time()) - auth_date
-        if age < 0 or age > _AUTH_DATE_MAX_AGE_SEC:
+        if max_age_sec is not None and (age < 0 or age > max_age_sec):
             # Токен из будущего или старше 24 ч → отклоняем
             return None
 
@@ -93,8 +94,9 @@ async def get_owner_id(
     if x_telegram_init_data:
         user_id = _verify_telegram_data(x_telegram_init_data)
         if user_id is None:
-            # initData передан но невалиден — считаем как атаку
-            IDS.record_auth_failure(client_ip(request))
+            # Неверная подпись — считаем как атаку; верная, но старше суток (Mini App открыт давно) — просто 401
+            if _verify_telegram_data(x_telegram_init_data, max_age_sec=None) is None:
+                IDS.record_auth_failure(client_ip(request))
             raise HTTPException(status_code=401, detail="Unauthorized")
     else:
         # initData не передан вообще — просто браузер, не считаем в IDS; DEBUG вход не открывает

@@ -10,7 +10,6 @@ class Settings(BaseSettings):
 
     # Telegram
     bot_token: str
-    owner_telegram_id: int
 
     # AI
     anthropic_api_key: str

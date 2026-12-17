@@ -13,7 +13,6 @@ from urllib.parse import urlencode
 TEST_BOT_TOKEN = "123:test-token"
 os.environ.update({
     "BOT_TOKEN": TEST_BOT_TOKEN,
-    "OWNER_TELEGRAM_ID": "1",
     "ANTHROPIC_API_KEY": "test-key",
     "DATABASE_URL": "postgresql+asyncpg://postgres@127.0.0.1:5432/finance_test",
     "DEBUG": "false",
@@ -67,10 +66,13 @@ def make_client():
     return make
 
 
-def sign_init_data(user_id: int = 42) -> str:
-    """initData по алгоритму из документации Telegram, подписанный тестовым токеном бота."""
+def sign_init_data(user_id: int = 42, auth_date: int | None = None) -> str:
+    """initData по алгоритму из документации Telegram, подписанный тестовым токеном бота.
+
+    auth_date — когда Telegram выдал подпись; по умолчанию сейчас.
+    """
     fields = {
-        "auth_date": str(int(time.time())),
+        "auth_date": str(int(time.time()) if auth_date is None else auth_date),
         "query_id": "test-query",
         "user": json.dumps({"id": user_id, "first_name": "Test"}),
     }

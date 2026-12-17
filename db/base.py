@@ -3,7 +3,8 @@ from sqlalchemy.orm import DeclarativeBase
 
 from config.settings import settings
 
-engine = create_async_engine(settings.database_url, echo=settings.debug)
+# Значения запросов не попадают в текст ошибок базы (в них текст пользователя); видны только при DEBUG
+engine = create_async_engine(settings.database_url, echo=settings.debug, hide_parameters=not settings.debug)
 async_session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 

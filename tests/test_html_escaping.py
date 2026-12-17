@@ -1,10 +1,12 @@
 """Текст пользователя в сообщениях с разметкой HTML экранирован и показывается как набран."""
+import io
 from html import escape
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from api.routers import reports
 from bot.handlers import debts
 from core.ai.parser import format_confirmation_text
 from fakes import fake_session, run_budget_alerts, run_voice
@@ -59,3 +61,29 @@ async def test_budget_alert_shows_category_as_typed(monkeypatch):
     text = send.await_args.kwargs["text"]
     assert SHOWN in text
     assert USER_TEXT not in text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("report", ["debts", "transactions"])
+async def test_report_caption_shows_user_text_as_typed(monkeypatch, report):
+    """Защищает: подпись к файлу отчёта показывает имя человека и название периода как набраны."""
+    bot = SimpleNamespace(send_document=AsyncMock())
+    tx_repo = SimpleNamespace(get_by_person=AsyncMock(return_value=[]), get_all_for_report=AsyncMock(return_value=[]))
+    debt_repo = SimpleNamespace(get_by_person=AsyncMock(return_value=[SimpleNamespace()]))
+    report_repo = SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(id=1)))
+    monkeypatch.setattr(reports, "get_bot", lambda: bot)
+    monkeypatch.setattr(reports, "async_session_maker", fake_session)
+    monkeypatch.setattr(reports, "TransactionRepository", lambda session: tx_repo)
+    monkeypatch.setattr(reports, "DebtRepository", lambda session: debt_repo)
+    monkeypatch.setattr(reports, "ReportRepository", lambda session: report_repo)
+    monkeypatch.setattr(reports, "build_debt_report", lambda *args: io.BytesIO(b"xlsx"))
+    monkeypatch.setattr(reports, "build_transaction_report", lambda *args: io.BytesIO(b"xlsx"))
+    if report == "debts":
+        result = await reports.create_debt_report(USER_TEXT, user_id=42)
+    else:
+        body = reports.TransactionReportRequest(date_from="2026-12-01", date_to="2026-12-17", period_label=USER_TEXT)
+        result = await reports.create_transaction_report(body, user_id=42)
+    assert result["ok"] is True
+    caption = bot.send_document.await_args.kwargs["caption"]
+    assert SHOWN in caption
+    assert USER_TEXT not in caption
