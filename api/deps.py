@@ -70,6 +70,15 @@ def _verify_telegram_data(init_data: str) -> int | None:
         return None
 
 
+def client_ip(request: Request) -> str:
+    """Адрес клиента для лимитов, IDS и списка адресов админки — одна функция на весь сервис.
+
+    Это адрес соединения. За доверенным прокси его подставляет uvicorn из X-Forwarded-For
+    (настройка FORWARDED_ALLOW_IPS, `main.py`); сам заголовок здесь не читаем: его задаёт клиент.
+    """
+    return request.client.host if request.client else "unknown"
+
+
 async def get_owner_id(
     request: Request,
     x_telegram_init_data: str | None = Header(default=None),
@@ -81,18 +90,11 @@ async def get_owner_id(
     Если initData вообще не передан — просто 401, без счётчика IDS
     (это обычный браузер без Telegram, не атака).
     """
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded:
-        ips = [ip.strip() for ip in forwarded.split(",") if ip.strip()]
-        real_ip = ips[-1] if ips else (request.client.host or "unknown")
-    else:
-        real_ip = request.client.host if request.client else "unknown"
-
     if x_telegram_init_data:
         user_id = _verify_telegram_data(x_telegram_init_data)
         if user_id is None:
             # initData передан но невалиден — считаем как атаку
-            IDS.record_auth_failure(real_ip)
+            IDS.record_auth_failure(client_ip(request))
             raise HTTPException(status_code=401, detail="Unauthorized")
     elif settings.debug:
         user_id = settings.owner_telegram_id

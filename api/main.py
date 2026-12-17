@@ -16,6 +16,7 @@ from api.routers import (
     leaderboard, currency, broadcast,
 )
 from api.routers import admin_stream
+from api.deps import client_ip
 from config.settings import settings
 from core.security import ids as IDS
 from db.base import engine
@@ -153,22 +154,10 @@ def _is_rate_limited(ip: str, path: str) -> bool:
     return False
 
 
-def _real_ip(request: Request) -> str:
-    """Возвращает реальный IP клиента.
-    На Railway X-Forwarded-For = 'client_ip, railway_proxy_ip'
-    Берём ПЕРВЫЙ IP — это реальный пользователь."""
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded:
-        ips = [ip.strip() for ip in forwarded.split(",") if ip.strip()]
-        if ips:
-            return ips[0]  # первый = реальный клиент
-    return request.client.host if request.client else "unknown"
-
-
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     path = request.url.path
-    ip   = _real_ip(request)
+    ip   = client_ip(request)
 
     # 1. IDS блокировка
     blocked, reason = IDS.is_blocked(ip)
@@ -269,7 +258,7 @@ if os.path.isdir(_admin_dir) and settings.admin_slug:
     @app.get(_admin_url + "/", include_in_schema=False)
     async def admin_panel(request: Request):
         if settings.admin_allowed_ips:
-            ip = _real_ip(request)
+            ip = client_ip(request)
             allowed = [x.strip() for x in settings.admin_allowed_ips.split(",") if x.strip()]
             if allowed and ip not in allowed:
                 return JSONResponse(status_code=404, content={"detail": "Not found"})

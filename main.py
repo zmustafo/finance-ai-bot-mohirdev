@@ -15,6 +15,13 @@ from config.settings import settings
 _PORT = int(os.environ.get("PORT", settings.app_port))
 
 
+def proxy_args() -> dict:
+    """Адрес клиента из X-Forwarded-For uvicorn берёт только от прокси из FORWARDED_ALLOW_IPS;
+    без настройки — адрес соединения (по умолчанию uvicorn доверял бы 127.0.0.1)."""
+    trusted = settings.forwarded_allow_ips
+    return {"proxy_headers": bool(trusted), "forwarded_allow_ips": trusted or None}
+
+
 async def _init_db():
     """Создаём таблицы до старта бота/API — чтобы не было гонки."""
     from db.base import engine, Base
@@ -46,6 +53,7 @@ async def run_dev():
         host=settings.app_host,
         port=_PORT,
         log_level="warning",
+        **proxy_args(),
     )
     api_server = uvicorn.Server(api_config)
 
@@ -90,6 +98,7 @@ async def run_webhook():
         host=settings.app_host,
         port=_PORT,
         log_level="info",
+        **proxy_args(),
     )
     server = uvicorn.Server(api_config)
     try:

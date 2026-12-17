@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     webhook_secret: str = ""  # ОБЯЗАТЕЛЬНО задать в переменных окружения — не оставлять пустым!
     app_host: str = "0.0.0.0"
     app_port: int = 8000
+    # Адреса или сети доверенных прокси через запятую (например, 10.0.0.0/8): только от них
+    # адрес клиента берётся из X-Forwarded-For. Пусто — адрес соединения. Не ставить «*»:
+    # тогда адрес задаёт сам клиент.
+    forwarded_allow_ips: str = ""
     # КРИТИЧНО: в production обязательно выставить DEBUG=false в переменных окружения Railway/Docker.
     # При debug=True и отсутствии X-Telegram-Init-Data сервер работает без авторизации.
     debug: bool = False
