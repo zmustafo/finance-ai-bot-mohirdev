@@ -541,6 +541,21 @@ async def edit(sessions, operation_id: int, **changes):
         return await service.edit_operation(session, user_id=USER, transaction_id=operation_id, **changes)
 
 
+async def delete(sessions, operation_id: int):
+    async with sessions() as session:
+        return await service.delete_operation(session, user_id=USER, transaction_id=operation_id)
+
+
+async def delete_debt(sessions, debt_id: int):
+    async with sessions() as session:
+        return await service.delete_debt(session, user_id=USER, debt_id=debt_id)
+
+
+async def delete_person(sessions, person_name: str):
+    async with sessions() as session:
+        return await service.delete_person(session, user_id=USER, person_name=person_name)
+
+
 async def issue_operation(engine, debt) -> int:
     """Номер операции выдачи долга — по его связи issue."""
     [(operation_id,)] = await fetch(engine, f"SELECT transaction_id FROM debt_links "
@@ -561,6 +576,9 @@ NOT_MINE = {  # действие от имени USER над записями US
     "закрыть чужой долг": lambda sessions, records: close_debt(sessions, records["debt"]),
     "отменить чужой возврат": lambda sessions, records: cancel(sessions, records["repayment"]),
     "править чужую операцию": lambda sessions, records: edit(sessions, records["repayment"], description="мой"),
+    "удалить чужой возврат": lambda sessions, records: delete(sessions, records["repayment"]),
+    "удалить чужую выдачу": lambda sessions, records: delete(sessions, records["issue"]),
+    "удалить чужой долг": lambda sessions, records: delete_debt(sessions, records["debt"]),
 }
 
 
@@ -838,5 +856,125 @@ async def test_failure_during_edit_rolls_back_everything(sessions, fresh_engine,
 
     with failing(model, write), pytest.raises(RuntimeError):
         await edit(sessions, operation_id, amount=Decimal("120000"))
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+async def test_delete_repayment_works_like_cancel(sessions, fresh_engine):
+    """Защищает: удаление возврата — то же, что «Отменить»: операция снята, оба её долга — как до возврата (F19)."""
+    await issue(sessions, amount=Decimal("100000"))
+    await issue(sessions, amount=Decimal("50000"))
+    before = await debts_state(fresh_engine)
+    operation = await repay(sessions, amount=Decimal("120000"))
+
+    await delete(sessions, operation.id)
+
+    assert await debts_state(fresh_engine) == before
+    assert await fetch(fresh_engine, f"SELECT is_active FROM transactions WHERE id = {operation.id}") == [(False,)]
+    await assert_one_truth(fresh_engine)
+
+
+REMOVE_DEBT = {  # удалить выдачу или долг целиком (DELETE /api/debts/{id}) — одно правило
+    "выдача": lambda sessions, debt, operation_id: delete(sessions, operation_id),
+    "долг": lambda sessions, debt, operation_id: delete_debt(sessions, debt.id),
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("remove", REMOVE_DEBT.values(), ids=REMOVE_DEBT.keys())
+async def test_delete_issue_or_debt_hides_both_when_nothing_repaid(sessions, fresh_engine, remove):
+    """Защищает: удаление выдачи без возвратов и удаление долга скрывают и долг, и операцию выдачи
+    (is_active = false); в итог он больше не входит (F19)."""
+    debt = await issue(sessions)
+    await issue(sessions, amount=Decimal("50000"))
+    operation_id = await issue_operation(fresh_engine, debt)
+
+    await remove(sessions, debt, operation_id)
+
+    assert await fetch(fresh_engine, f"SELECT is_active FROM debts WHERE id = {debt.id}") == [(False,)]
+    assert await fetch(fresh_engine, f"SELECT is_active FROM transactions WHERE id = {operation_id}") == [(False,)]
+    async with sessions() as session:
+        assert await service.debt_totals(session, user_id=USER) == {("they_owe", "UZS"): Decimal("50000.00")}
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("remove", REMOVE_DEBT.values(), ids=REMOVE_DEBT.keys())
+async def test_delete_issue_or_debt_with_repayments_is_refused(sessions, fresh_engine, remove):
+    """Защищает: долг, по которому что-то погашено — возвратом или связью legacy, — не удаляется ни через его
+    выдачу, ни целиком: отказ, в базе ничего не меняется; после отмены возврата — удаляется (F19)."""
+    repaid = await issue(sessions)
+    repayment = await repay(sessions)
+    old = await issue(sessions, person_name="Камола")
+    await add_legacy(fresh_engine, old, Decimal("10000"))
+    before = await database(fresh_engine)
+
+    for debt in (repaid, old):
+        with pytest.raises(service.DebtServiceError, match="погашено"):
+            await remove(sessions, debt, await issue_operation(fresh_engine, debt))
+    assert await database(fresh_engine) == before
+
+    await cancel(sessions, repayment.id)
+    await remove(sessions, repaid, await issue_operation(fresh_engine, repaid))
+    assert await fetch(fresh_engine, f"SELECT is_active FROM debts WHERE id = {repaid.id}") == [(False,)]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_delete_old_debt_without_issue_link_follows_same_rule(sessions, fresh_engine):
+    """Защищает: старый долг без связи issue удаляется по тому же правилу: ничего не погашено — скрыт; в строке
+    paid_amount больше 0, пусть и без связей, — отказ, в базе ничего не меняется (ДОПУЩЕНИЕ, вопрос 40)."""
+    async with sessions() as session:  # строки, как их оставил бот v0.9.0, до переноса
+        empty = Debt(user_id=USER, direction="they_owe", person_name="Сардор", amount=Decimal("70000"),
+                     paid_amount=0, currency="UZS", status="active")
+        paid = Debt(user_id=USER, direction="they_owe", person_name="Сардор", amount=Decimal("70000"),
+                    paid_amount=Decimal("20000"), currency="UZS", status="partial")
+        session.add_all([empty, paid])
+        await session.commit()
+
+    await delete_debt(sessions, empty.id)
+    before = await database(fresh_engine)
+    with pytest.raises(service.DebtServiceError, match="20000.00 UZS"):
+        await delete_debt(sessions, paid.id)
+
+    assert await database(fresh_engine) == before
+    assert await fetch(fresh_engine, "SELECT id, is_active FROM debts ORDER BY id") == [(empty.id, False), (paid.id, True)]
+
+
+@pytest.mark.anyio
+async def test_delete_person_hides_only_empty_records(sessions, fresh_engine):
+    """Защищает: удаление человека — проверка delete_person из api/routers/debts.py как есть: записи человека
+    без долга и без операций скрываются; есть долг больше 0 или операция с его именем — отказ, в базе ничего
+    не меняется; человек с тем же именем у другого пользователя не тронут (F19)."""
+    nodira = await add_person(sessions, "Нодира")
+    someone_elses = await add_person(sessions, "Нодира", user_id=USER + 1)
+    await add_person(sessions, "Сардор")
+    await issue(sessions)
+    await add_person(sessions, "Камола")
+    async with sessions() as session:  # долг из Mini App v0.9.0 — только операция с именем (вид 5)
+        session.add(Transaction(user_id=USER, type="expense", amount=Decimal("1000"), currency="UZS",
+                                category="Долг выдан", source="debt_given", person_name="Камола"))
+        await session.commit()
+
+    assert await delete_person(sessions, "Нодира") == 1
+    assert await fetch(fresh_engine, "SELECT id, is_active FROM debts WHERE person_name = 'Нодира' ORDER BY id") == [
+        (nodira.id, False), (someone_elses.id, True)]
+    before = await database(fresh_engine)
+    for person_name in ("Сардор", "Камола"):
+        with pytest.raises(service.DebtServiceError):
+            await delete_person(sessions, person_name)
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("model", [Transaction, Debt], ids=["операция", "долг"])
+async def test_failure_during_debt_delete_rolls_back_everything(sessions, fresh_engine, model):
+    """Защищает: сбой посреди удаления долга — при скрытии выдачи или долга — откатывает всё действие."""
+    debt = await issue(sessions)
+    before = await database(fresh_engine)
+
+    with failing(model, "before_update"), pytest.raises(RuntimeError):
+        await delete_debt(sessions, debt.id)
 
     assert await database(fresh_engine) == before

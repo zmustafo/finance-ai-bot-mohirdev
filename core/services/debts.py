@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.utils.tz import now_tashkent
 from db.models import Debt, DebtLink, DebtLinkRole, DebtStatus, Transaction
+from db.repositories.transaction_repo import TransactionRepository
 
 Currency = Literal["UZS", "USD", "RUB"]
 CURRENCIES: tuple[str, ...] = get_args(Currency)  # единственный список кодов валют долгов (F5)
@@ -112,6 +113,11 @@ async def _repaid(session: AsyncSession, debt_ids: list[int]) -> dict[int, Decim
                    and_(DebtLink.role == DebtLinkRole.REPAYMENT.value, Transaction.is_active.is_(True))))
         .group_by(DebtLink.debt_id))
     return {**dict.fromkeys(debt_ids, Decimal(0)), **dict(rows.tuples().all())}
+
+
+async def _paid(session: AsyncSession, debt: Debt) -> Decimal:
+    """Погашено по долгу — большее из суммы по связям и paid_amount в строке: у старого долга до переноса связей нет."""
+    return max((await _repaid(session, [debt.id]))[debt.id], debt.paid_amount)
 
 
 async def _refresh(session: AsyncSession, debts) -> None:
@@ -292,7 +298,7 @@ async def edit_operation(session: AsyncSession, *, user_id: int, transaction_id:
 async def _change_issue(session: AsyncSession, operation: Transaction, link: DebtLink, amount: Decimal) -> None:
     """Новая сумма выдачи — новая сумма долга и связи issue, но не ниже погашенного: в строке и по связям."""
     [debt] = await _locked_debts(session, Debt.id == link.debt_id)
-    repaid = max((await _repaid(session, [debt.id]))[debt.id], debt.paid_amount)
+    repaid = await _paid(session, debt)
     if amount < repaid:
         raise DebtServiceError(f"Сумма выдачи меньше погашенного: погашено {repaid} {debt.currency}")
     operation.amount = link.amount = debt.amount = amount
@@ -314,6 +320,61 @@ async def _reallocate(session: AsyncSession, operation: Transaction, links: list
     parts = _allocate(debts, await _repaid(session, [debt.id for debt in debts]), amount, operation.currency)
     operation.amount = amount
     await _write_repayment(session, operation, parts, old_debts=linked)
+
+
+async def delete_operation(session: AsyncSession, *, user_id: int, transaction_id: int) -> Transaction:
+    """Удаление операции, связанной с долгом (F19): возврат — как «Отменить»; выдача скрывает и себя, и долг."""
+    async with _one_transaction(session):
+        operation, links = await _locked_operation(session, user_id, transaction_id)
+        if links[0].role == DebtLinkRole.ISSUE.value:
+            [debt] = await _locked_debts(session, Debt.id == links[0].debt_id)
+            await _hide(session, debt, operation)
+        else:
+            await _deactivate(session, operation, links)
+    return operation
+
+
+async def delete_debt(session: AsyncSession, *, user_id: int, debt_id: int) -> Debt:
+    """DELETE /api/debts/{id} — как удаление его выдачи (F19). У старого долга без связи issue — то же правило
+    (ДОПУЩЕНИЕ, вопрос 40)."""
+    async with _one_transaction(session):
+        issue = (await session.scalars(  # операция блокируется раньше долга
+            select(Transaction).join(DebtLink, DebtLink.transaction_id == Transaction.id)
+            .where(DebtLink.debt_id == debt_id, DebtLink.role == DebtLinkRole.ISSUE.value,
+                   Transaction.user_id == user_id, Transaction.is_active.is_(True))
+            .with_for_update(of=Transaction).execution_options(populate_existing=True))).first()
+        debts = await _locked_debts(session, Debt.id == debt_id, Debt.user_id == user_id, Debt.is_active.is_(True))
+        if not debts:
+            raise DebtServiceError("Долг не найден")
+        await _hide(session, debts[0], issue)
+    return debts[0]
+
+
+async def _hide(session: AsyncSession, debt: Debt, issue: Optional[Transaction]) -> None:
+    """Скрывает долг и его выдачу (is_active = false), если по долгу ничего не погашено — ни по связям, ни в строке."""
+    paid = await _paid(session, debt)
+    if paid > 0:
+        raise DebtServiceError(f"По долгу уже погашено {paid} {debt.currency} — сначала удалите возвраты")
+    debt.is_active = False
+    if issue is not None:
+        issue.is_active = False
+
+
+async def delete_person(session: AsyncSession, *, user_id: int, person_name: str) -> int:
+    """Удаление человека — проверка delete_person из api/routers/debts.py как есть: есть его операции с источником
+    долга или долг больше 0 — отказ, иначе его пустые записи скрываются (is_active = false). Возвращает их число."""
+    async with _one_transaction(session):
+        debts = await _locked_debts(session, Debt.user_id == user_id, Debt.person_name == person_name,
+                                    Debt.is_active.is_(True))
+        operation_id = await session.scalar(
+            select(Transaction.id).where(Transaction.user_id == user_id, Transaction.is_active.is_(True),
+                                         Transaction.source.in_(TransactionRepository.AUTO_SOURCES),
+                                         Transaction.person_name == person_name).limit(1))
+        if operation_id is not None or any(debt.amount > 0 for debt in debts):
+            raise DebtServiceError("Человека не удалить: у него есть операции или долги")
+        for debt in debts:
+            debt.is_active = False
+    return len(debts)
 
 
 async def debt_totals(session: AsyncSession, *, user_id: int,
