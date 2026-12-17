@@ -84,3 +84,32 @@ Telegram присылает секрет в заголовке `X-Telegram-Bot-A
 - [ ] Для админ-панели заданы `ADMIN_PASSWORD`, `ADMIN_JWT_SECRET`, `ADMIN_SLUG` и свой `ADMIN_USERNAME`
 - [ ] `MINI_APP_URL` указывает на адрес приложения в Railway
 - [ ] Для версии с пилотом «Долги»: старые записи перенесены до её запуска — копия базы → пробный прогон → `--apply` ([README](../README.md#перенос-старых-записей--для-владельца))
+
+## Откат бота
+
+Бот на сервер пока не выведен: шаги — на случай выкладки на Railway. Подписи — из документации Railway: [Deployment Actions](https://docs.railway.com/deployments/deployment-actions), раздел Rollback.
+
+1. **Код и переменные.** Service → вкладка Deployments → три точки в конце строки прошлого удачного деплоя → Rollback, затем подтвердить откат. Railway вернёт образ Docker и переменные этого деплоя. PostgreSQL — отдельный сервис проекта (шаг 1), откат бота его данные не меняет. У деплоя старше срока хранения по тарифу пункта отката нет — тогда `git revert <коммит>` и push в `main`: Railway задеплоит его сам (шаг 3).
+2. **База.** Перенос старых записей о долгах откатывается по метке запуска — [README, «Перенос старых записей — для владельца»](../README.md#перенос-старых-записей--для-владельца), шаг 4.
+3. **Проверка.** `curl -i https://ТВОЁ-ПРИЛОЖЕНИЕ.railway.app/health` — ответ 200 и `{"status":"ok"}` (`api/main.py`). Версии в ответе пока нет: какой код работает, видно во вкладке Deployments.
+
+## Живая ссылка — GitHub Pages
+
+Живая ссылка — https://zmustafo.github.io/finance-ai-bot-mohirdev/ — прототип экрана «Долги» на вымышленных данных, а не бот. Это сайт проекта на домене github.io, адрес вида `<владелец>.github.io/<репозиторий>`; свой домен не подключён.
+
+**Как опубликована** ([документация](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)). Settings → Pages → Build and deployment → Source: Deploy from a branch; ветка `main`, папка `/docs`. Страница — `docs/index.html`, прототип и снимки — в `docs/design/`. Пустой `docs/.nojekyll` выключает сборку Jekyll: в задаче build запуска «pages build and deployment» — только Checkout и Upload artifact, файлы отдаются как есть. HTTPS ([документация](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https)): сайты на github.io отдаются по HTTPS, «Enforce HTTPS» для домена по умолчанию обязателен — запрос по `http://` перенаправляется на `https://`. Переменных окружения и секретов у страницы нет; у бота они — в `.env.example`.
+
+**Развернуть заново в своём форке.** Pages бесплатен для публичного репозитория. В форке: Settings → Pages → Build and deployment → Source: Deploy from a branch → ветка `main`, папка `/docs` → Save. Сайт откроется по адресу `https://<ваш-логин>.github.io/finance-ai-bot-mohirdev/`, когда закончится первый запуск «pages build and deployment».
+
+**Проверить.** Actions → запуск «pages build and deployment»: задачи build и deploy зелёные. Пока deploy не закончился, адрес отвечает 404 «Site not found» — так и должно быть. Потом все пять адресов отвечают 200:
+
+```bash
+SITE=https://zmustafo.github.io/finance-ai-bot-mohirdev
+for p in "" design/dolgi-prototype.html design/screens/01-list-dark.png design/screens/04-person-light.png design/screens/10-list-uz-light.png; do
+  curl -s -o /dev/null -w "%{http_code} /$p\n" "$SITE/$p"
+done
+```
+
+**Откат.** Коммит сломал `docs` — `git revert <коммит>` и push в `main`: Pages пересоберёт сайт из `/docs` новым запуском «pages build and deployment». Историю не переписываем; папку `docs` не удаляем — без неё сайт не соберётся.
+
+**Снять сайт** ([документация](https://docs.github.com/en/pages/getting-started-with-github-pages/unpublishing-a-github-pages-site)). На главной странице репозитория, в разделе GitHub Pages, рядом с «Your site is live at» — значок с тремя точками (⋯) → Unpublish site. Настройки и файлы репозитория не меняются; вернуть сайт — проверить источник публикации и сделать коммит в ветку `main`.
