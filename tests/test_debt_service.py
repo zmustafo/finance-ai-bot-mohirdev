@@ -766,6 +766,27 @@ async def test_edit_reduces_repayment_that_closed_debt(sessions, fresh_engine):
 
 
 @pytest.mark.anyio
+async def test_edit_repayment_does_not_allocate_to_hidden_debt(sessions, fresh_engine):
+    """Защищает: новая сумма возврата раскладывается только по не удалённым долгам (F19). Долг, который скрыл старый
+    маршрут DELETE /api/debts/{id} — он не проверяет возвраты, — теряет связь с этой операцией и только
+    пересчитывается: возврат не уходит в удалённый долг, остаток видимого долга верен (вопрос 42)."""
+    hidden = await issue(sessions, amount=Decimal("100000"))
+    other = await issue(sessions, amount=Decimal("50000"))
+    operation = await repay(sessions, amount=Decimal("120000"))
+    async with fresh_engine.begin() as conn:  # так удаляет DELETE /api/debts/{id} в v0.9.0
+        await conn.execute(text(f"UPDATE debts SET is_active = false WHERE id = {hidden.id}"))
+
+    await edit(sessions, operation.id, amount=Decimal("30000"))
+
+    assert await links_of(fresh_engine, operation) == [(other.id, "repayment", Decimal("30000.00"))]
+    assert await debts_state(fresh_engine) == [(hidden.id, Decimal("0.00"), "active"),
+                                               (other.id, Decimal("30000.00"), "partial")]
+    async with sessions() as session:
+        assert await service.debt_totals(session, user_id=USER) == {("they_owe", "UZS"): Decimal("20000.00")}
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
 async def test_edit_repayment_above_remainder_is_refused_and_nothing_changes(sessions, fresh_engine):
     """Защищает: новая сумма возврата больше остатка без этой операции — отказ с остатком в тексте, в базе ничего
     не меняется, старые связи на месте (F19; вопрос 28)."""

@@ -321,7 +321,8 @@ async def _change_issue(session: AsyncSession, operation: Transaction, link: Deb
 async def _reallocate(session: AsyncSession, operation: Transaction, links: list[DebtLink], amount: Decimal) -> None:
     """Новая сумма возврата раскладывается заново по F13 — по всем не удалённым долгам человека в этой валюте
     и направлении, в том числе закрытым этой операцией; остаток — без неё. Человек, валюта и направление — по
-    долгам её связей: у возвратов бота после переноса person_name пуст."""
+    долгам её связей: у возвратов бота после переноса person_name пуст. Долг её связей, скрытый старым маршрутом
+    DELETE /api/debts/{id}, блокируется и пересчитывается без её связи, но в раскладку не входит."""
     linked = (await session.scalars(select(Debt).where(Debt.id.in_([link.debt_id for link in links])))).all()
     people = {(debt.user_id, debt.direction, debt.person_name, debt.currency) for debt in linked}
     if len(people) != 1:
@@ -331,6 +332,7 @@ async def _reallocate(session: AsyncSession, operation: Transaction, links: list
     for link in links:
         await session.delete(link)
     await session.flush()  # пара «долг — операция» уникальна: старые связи удаляются до записи новых
+    debts = [debt for debt in debts if debt.is_active]
     parts = _allocate(debts, await _repaid(session, [debt.id for debt in debts]), amount, operation.currency)
     operation.amount = amount
     await _write_repayment(session, operation, parts, old_debts=linked)
