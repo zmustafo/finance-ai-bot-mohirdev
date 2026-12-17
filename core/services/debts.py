@@ -221,6 +221,42 @@ async def _close(session: AsyncSession, debts: list[Debt], description: Optional
         amount=sum(part for _, part in parts), currency=debt.currency, description=description), parts)
 
 
+async def _locked_operation(session: AsyncSession, user_id: int,
+                            transaction_id: int) -> tuple[Transaction, list[DebtLink]]:
+    """Действующая операция пользователя и её связи с долгами; операция блокируется раньше своих долгов."""
+    operation = await session.scalar(
+        select(Transaction).where(Transaction.id == transaction_id, Transaction.user_id == user_id)
+        .with_for_update().execution_options(populate_existing=True))
+    if operation is None:
+        raise DebtServiceError("Операция не найдена")
+    if not operation.is_active:
+        raise DebtServiceError("Операция уже снята")
+    links = list((await session.scalars(
+        select(DebtLink).where(DebtLink.transaction_id == operation.id).order_by(DebtLink.id))).all())
+    if not links:
+        raise DebtServiceError("Операция не связана с долгом — её правят без сервиса")
+    return operation, links
+
+
+async def _deactivate(session: AsyncSession, operation: Transaction, links: list[DebtLink]) -> None:
+    """Снимает возврат: связи остаются, но не считаются; его долги пересчитываются."""
+    debts = await _locked_debts(session, Debt.id.in_([link.debt_id for link in links]))
+    operation.is_active = False
+    await _refresh(session, debts)
+
+
+async def cancel_operation(session: AsyncSession, *, user_id: int, transaction_id: int) -> Transaction:
+    """«Отменить» возврат или «Закрыть»: операция снимается (is_active = false), её связи остаются, но не
+    считаются, а paid_amount и статус её долгов пересчитываются (F17). Срока у сервиса нет — 6 секунд держит
+    экран (этап 3). Выдачу не отменяют: её удаляют вместе с долгом."""
+    async with _one_transaction(session):
+        operation, links = await _locked_operation(session, user_id, transaction_id)
+        if any(link.role != DebtLinkRole.REPAYMENT.value for link in links):
+            raise DebtServiceError("Отменить можно только возврат — выдачу удаляют вместе с долгом")
+        await _deactivate(session, operation, links)
+    return operation
+
+
 async def debt_totals(session: AsyncSession, *, user_id: int,
                       person_name: Optional[str] = None) -> dict[tuple[str, str], Decimal]:
     """Остатки открытых долгов по направлению и валюте: сумма amount − paid_amount долгов с is_active и статусом

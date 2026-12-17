@@ -531,8 +531,14 @@ async def test_close_person_with_invalid_input_is_refused(sessions, fresh_engine
     assert await database(fresh_engine) == before
 
 
+async def cancel(sessions, operation_id: int):
+    async with sessions() as session:
+        return await service.cancel_operation(session, user_id=USER, transaction_id=operation_id)
+
+
 NOT_MINE = {  # действие от имени USER над записями USER + 1
     "закрыть чужой долг": lambda sessions, records: close_debt(sessions, records["debt"]),
+    "отменить чужой возврат": lambda sessions, records: cancel(sessions, records["repayment"]),
 }
 
 
@@ -597,3 +603,77 @@ async def test_close_waits_for_repayment_in_progress_and_closes_only_the_rest(se
     assert await links_of(fresh_engine, operation) == [(debt.id, "repayment", Decimal("70000.00"))]
     assert await fetch(fresh_engine, "SELECT paid_amount, status FROM debts") == [(Decimal("100000.00"), "closed")]
     await assert_one_truth(fresh_engine)
+
+
+async def debts_state(engine) -> list:
+    return await fetch(engine, "SELECT id, paid_amount, status FROM debts ORDER BY id")
+
+
+@pytest.mark.anyio
+async def test_cancel_close_restores_every_debt(sessions, fresh_engine):
+    """Защищает: «Отменить» после «Закрыть» на нескольких долгах — операция снята (is_active = false), её связи
+    остались, но не считаются: остатки и статусы всех долгов — как до «Закрыть» (F17)."""
+    await issue(sessions, amount=Decimal("50000"))
+    await repay(sessions, amount=Decimal("20000"))
+    await issue(sessions, amount=Decimal("100000"))
+    old = await issue(sessions, amount=Decimal("80000"))
+    await add_legacy(fresh_engine, old, Decimal("30000"))
+    before = await debts_state(fresh_engine)
+    operation = await close_person(sessions)
+
+    await cancel(sessions, operation.id)
+
+    assert await debts_state(fresh_engine) == before
+    assert await fetch(fresh_engine, f"SELECT is_active FROM transactions WHERE id = {operation.id}") == [(False,)]
+    assert len(await links_of(fresh_engine, operation)) == 3
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_cancel_partial_repayment_restores_both_debts(sessions, fresh_engine):
+    """Защищает: «Отменить» возврат части, разложенный на два долга, — оба долга снова как до возврата."""
+    await issue(sessions, amount=Decimal("100000"))
+    await issue(sessions, amount=Decimal("50000"))
+    before = await debts_state(fresh_engine)
+    operation = await repay(sessions, amount=Decimal("120000"))
+
+    await cancel(sessions, operation.id)
+
+    assert await debts_state(fresh_engine) == before
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_cancel_is_refused_for_cancelled_issue_and_unlinked_operation(sessions, fresh_engine):
+    """Защищает: отменить можно только действующий возврат — повторная отмена, отмена выдачи и операции без
+    связи с долгом — отказ, в базе ничего не меняется."""
+    debt = await issue(sessions)
+    [(issue_id,)] = await fetch(fresh_engine, f"SELECT transaction_id FROM debt_links WHERE debt_id = {debt.id}")
+    repayment = await repay(sessions)
+    await cancel(sessions, repayment.id)
+    async with sessions() as session:
+        unlinked = Transaction(user_id=USER, type="expense", amount=Decimal("5000"), currency="UZS", category="Еда")
+        session.add(unlinked)
+        await session.commit()
+    before = await database(fresh_engine)
+
+    for operation_id in (repayment.id, issue_id, unlinked.id):
+        with pytest.raises(service.DebtServiceError):
+            await cancel(sessions, operation_id)
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("model", [Transaction, Debt], ids=["операция", "долг"])
+async def test_failure_during_cancel_rolls_back_everything(sessions, fresh_engine, model):
+    """Защищает: сбой посреди «Отменить» — при снятии операции или пересчёте долга — откатывает всё действие:
+    операция действует, долг прежний."""
+    await issue(sessions)
+    operation = await repay(sessions)
+    before = await database(fresh_engine)
+
+    with failing(model, "before_update"), pytest.raises(RuntimeError):
+        await cancel(sessions, operation.id)
+
+    assert await database(fresh_engine) == before
