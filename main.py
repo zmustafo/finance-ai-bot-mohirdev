@@ -69,6 +69,11 @@ async def run_dev():
 
 async def run_webhook():
     """Webhook + FastAPI (prod)."""
+    if not settings.webhook_secret:
+        raise SystemExit(
+            "WEBHOOK_SECRET не задан: без него вебхук не примет обновления Telegram. "
+            "Задай случайную строку 32+ символа из A-Z, a-z, 0-9, _ и - (пример — в .env.example)."
+        )
     from bot.main import create_bot
     from bot.schedulers.daily_pulse import create_scheduler
     from api.main import app
@@ -80,14 +85,10 @@ async def run_webhook():
     from core.bot_instance import set_bot
     set_bot(bot)
 
-    webhook_url = f"{settings.webhook_url}/webhook/{settings.webhook_secret}"
-    if not settings.webhook_secret:
-        logging.error(
-            "WEBHOOK_SECRET не задан! Бот не сможет получать обновления от Telegram.\n"
-            "Задай WEBHOOK_SECRET в Railway Variables → любая случайная строка 32+ символа."
-        )
-    await bot.set_webhook(webhook_url)
-    logging.info(f"Webhook set: {webhook_url}")
+    # Секрет — не в адресе: Telegram присылает его в заголовке X-Telegram-Bot-Api-Secret-Token
+    webhook_url = f"{settings.webhook_url}/webhook"
+    await bot.set_webhook(webhook_url, secret_token=settings.webhook_secret)
+    logging.info("Webhook set: %s", webhook_url)
 
     scheduler = create_scheduler(bot)
     scheduler.start()

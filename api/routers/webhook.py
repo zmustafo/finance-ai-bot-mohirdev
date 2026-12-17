@@ -1,9 +1,10 @@
+import hmac
 import logging
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramBadRequest
 from aiogram.types import Update
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 
 from config.settings import settings
 from core.utils.safe_send import _mark_blocked
@@ -22,9 +23,18 @@ def set_bot_and_dp(bot: Bot, dp):
     _dp = dp
 
 
-@router.post("/{secret}")
-async def telegram_webhook(secret: str, request: Request):
-    if not settings.webhook_secret or secret != settings.webhook_secret:
+def _secret_matches(header: str | None) -> bool:
+    """Telegram присылает секрет из set_webhook(secret_token=...) в заголовке; сравнение за постоянное время."""
+    expected = settings.webhook_secret
+    return bool(expected and header) and hmac.compare_digest(header.encode(), expected.encode())
+
+
+@router.post("")
+async def telegram_webhook(
+    request: Request,
+    x_telegram_bot_api_secret_token: str | None = Header(default=None),
+):
+    if not _secret_matches(x_telegram_bot_api_secret_token):
         raise HTTPException(status_code=403, detail="Forbidden")
 
     if _bot is None or _dp is None:
