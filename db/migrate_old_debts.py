@@ -2,6 +2,7 @@
 
     python -m db.migrate_old_debts           пробный прогон: план и отчёт, в базе ничего не меняется
     python -m db.migrate_old_debts --apply   перенос одной транзакцией; печатает метку запуска
+    python -m db.migrate_old_debts --rollback МЕТКА   откат этого запуска одной транзакцией
 
 База — DATABASE_URL настроек приложения. Правила — docs/ARCHITECTURE.md, раздел 3, «Старые записи»: строки debts
 и transactions не меняются и не удаляются, добавляются только связи debt_links, документы долгов вида 5 и строки
@@ -22,6 +23,7 @@ from sqlalchemy.engine import Row, make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from config.settings import settings
 from core.services.debts import _OPERATIONS, CURRENCIES, _status
 from core.utils.tz import now_tashkent
 from db.base import Base
@@ -38,8 +40,13 @@ DEBT_STATE = ("amount", "paid_amount", "currency", "status", "is_active")
 OPERATION_STATE = ("amount", "currency", "is_active")
 LINK_STATE = ("debt_id", "transaction_id", "role", "amount")
 DIRECTION_TEXT = {"they_owe": "мне должны", "i_owe": "я должен"}
+ROW_TEXT = {"link": "связь", "debt": "документ", "old_debt": "долг", "operation": "операция"}  # строки журнала
 OPERATION_TEXT = {(ISSUE, "they_owe"): "дал в долг", (ISSUE, "i_owe"): "взял в долг",
                   (REPAYMENT, "they_owe"): "мне вернули", (REPAYMENT, "i_owe"): "я вернул"}
+
+
+class Refused(Exception):
+    """Отказ отката: в базе ничего не изменилось; текст — для владельца."""
 
 
 @dataclass
@@ -384,15 +391,45 @@ async def _apply(conn: AsyncConnection) -> list[str]:
              f"Добавлено: {_summary(plan)}"] + report(*map(_dicts, await _load(conn)), plan))
 
 
-async def run(url, *, apply: bool = False) -> str:
-    """Пробный прогон или перенос (apply) на базе url; возвращает текст для владельца. Сбой — исключение, и в базе
-    ничего не меняется: транзакция откатывается."""
+async def _rollback(conn: AsyncConnection, label: str) -> list[str]:
+    """Откат запуска по метке: удаляет только его связи, документы вида 5 и строки журнала. Если после запуска эти
+    записи уже менял сервис — новые или снятые связи, «Отменить», правка, удаление, — откат отказывает и ничего
+    не удаляет: иначе он стёр бы то, что сделано после переноса."""
+    if not await conn.run_sync(lambda sync_conn: inspect(sync_conn).has_table(LOG.name)):
+        raise Refused(f"Метка {label} не найдена: перенос в этой базе не записывался")
+    await conn.execute(text("LOCK TABLE debts, transactions, debt_links, debt_migration_log IN EXCLUSIVE MODE"))
+    entries = defaultdict(list)
+    for entry in (await conn.execute(select(LOG).where(LOG.c.label == label).order_by(LOG.c.id))).all():
+        entries[entry.action].append(entry)
+    if not entries:
+        raise Refused(f"Метка {label} не найдена: такого запуска --apply в журнале нет")
+    changed = []
+    for action, items in entries.items():
+        states = await _states(conn, action, [entry.row_id for entry in items])
+        changed += [f"{ROW_TEXT[action]} №{entry.row_id}" for entry in items if states.get(entry.row_id) != entry.state]
+    if changed:
+        raise Refused(f"Откат {label} отменён, ничего не удалено: после переноса изменились {', '.join(changed)}. "
+                      "Вернуть базу можно из резервной копии, сделанной перед переносом.")
+    link_ids, doc_ids = [entry.row_id for entry in entries["link"]], [entry.row_id for entry in entries["debt"]]
+    await conn.execute(LINKS.delete().where(LINKS.c.id.in_(link_ids)))
+    await conn.execute(DEBTS.delete().where(DEBTS.c.id.in_(doc_ids)))
+    await conn.execute(LOG.delete().where(LOG.c.label == label))
+    return [f"Откат {label}: удалено связей — {len(link_ids)}, документов вида 5 — {len(doc_ids)}; строки debts "
+            "и transactions — как до переноса."]
+
+
+async def run(url, *, apply: bool = False, rollback: Optional[str] = None) -> str:
+    """Пробный прогон, перенос (apply) или откат по метке (rollback) на базе url; возвращает текст для владельца.
+    Отказ отката — Refused, сбой — исключение; транзакция тогда откатывается, и в базе ничего не меняется."""
     engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
     try:
         async with engine.connect() as conn:
             lines = [f"База: {make_url(url).render_as_string(hide_password=True)}"]
-            lines += await (_apply(conn) if apply else _dry_run(conn))
-            await (conn.commit() if apply else conn.rollback())
+            if rollback is not None:
+                lines += await _rollback(conn, rollback)
+            else:
+                lines += await (_apply(conn) if apply else _dry_run(conn))
+            await (conn.commit() if apply or rollback is not None else conn.rollback())
         return "\n".join(lines)
     finally:
         await engine.dispose()
@@ -400,12 +437,17 @@ async def run(url, *, apply: bool = False) -> str:
 
 def main(argv: Optional[list[str]] = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m db.migrate_old_debts",
-                                     description="Перенос старых записей долгов (этап 1б). Без ключей — пробный прогон.")
-    parser.add_argument("--apply", action="store_true", help="перенести: записать связи, документы и журнал")
+                                     description="Перенос старых записей долгов (этап 1б). Без ключей — пробный "
+                                                 "прогон.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="перенести: записать связи, документы и журнал")
+    mode.add_argument("--rollback", metavar="МЕТКА", help="откатить запуск --apply с этой меткой")
     args = parser.parse_args(argv)
-    from config.settings import settings
-    print(asyncio.run(run(settings.database_url, apply=args.apply)))
+    try:
+        print(asyncio.run(run(settings.database_url, apply=args.apply, rollback=args.rollback)))
+    except Refused as refused:
+        sys.exit(str(refused))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

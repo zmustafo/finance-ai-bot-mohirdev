@@ -1,7 +1,9 @@
 """Перенос старых записей (этап 1б, F2): db/migrate_old_debts.py на базе формы v0.9.0 со всеми девятью видами
 (docs/ARCHITECTURE.md, раздел 3, «Старые записи»). Скрипт запускается только на тестовых базах finance_test_*."""
+import re
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Optional
 
 import pytest
@@ -159,6 +161,11 @@ async def assert_migrated(engine) -> None:
          WHERE NOT d.is_active OR t.user_id <> d.user_id OR NOT t.is_active""") == []
 
 
+def label_of(out: str) -> str:
+    """Метка запуска из вывода --apply."""
+    return re.search(r"--rollback (\S+)", out).group(1)
+
+
 def section(out: str, title: str) -> Optional[list[str]]:
     """Пункты раздела отчёта — строки с отступом под заголовком, который начинается с title; раздела нет — None."""
     lines = out.splitlines()
@@ -244,3 +251,92 @@ async def test_dry_run_reports_everything_left_without_links(v090_db_url):
     assert ("Остаются без связей, как есть: удалённые долги — 1, удалённые операции долгов — 2, "
             "люди без долга (вид 4) — 1.") in lines
     assert "(вид 9)" in out
+
+
+@pytest.mark.anyio
+async def test_second_apply_changes_nothing_and_prints_same_report(v090_db_url, v090_engine):
+    """Защищает повторный запуск: всё уже связанное пропускается — ни одной новой строки ни в одной таблице,
+    а отчёт тот же, что у первого запуска."""
+    first = await migrate.run(v090_db_url, apply=True)
+    migrated = await database(v090_engine)
+
+    second = await migrate.run(v090_db_url, apply=True)
+
+    assert "Переносить нечего" in second
+    assert await database(v090_engine) == migrated
+    assert second.split("\nОтчёт\n")[1] == first.split("\nОтчёт\n")[1]
+
+
+@pytest.mark.anyio
+async def test_rollback_returns_every_row_to_before_apply(v090_db_url, v090_engine):
+    """Защищает откат: по метке удаляются связи, документы вида 5 и журнал этого запуска — строки debts,
+    transactions и debt_links снова как до --apply (таблицы, созданные --apply, остаются пустыми)."""
+    before = {table: await rows(v090_engine, table) for table in ("debts", "transactions", "debt_links")}
+    out = await migrate.run(v090_db_url, apply=True)
+
+    await migrate.run(v090_db_url, rollback=label_of(out))
+
+    assert {table: await rows(v090_engine, table) for table in before} == before
+    assert await rows(v090_engine, "debt_migration_log") == []
+
+
+@pytest.mark.anyio
+async def test_failed_apply_leaves_nothing(v090_db_url, v090_engine, monkeypatch):
+    """Защищает «одной транзакцией»: сбой посреди --apply — после документов и связей, до журнала — не оставляет
+    ни строк, ни таблиц пилота."""
+    async def broken(*args):
+        raise RuntimeError("сбой посреди переноса")
+
+    monkeypatch.setattr(migrate, "_states", broken)
+    before = await database(v090_engine)
+
+    with pytest.raises(RuntimeError):
+        await migrate.run(v090_db_url, apply=True)
+
+    assert await database(v090_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("change", ["новый возврат", "«Отменить» возврата"])
+async def test_rollback_refuses_after_service_changed_migrated_records(v090_db_url, v090_engine, change):
+    """Защищает то, что сделано после переноса: если сервис уже менял перенесённый долг или операцию — новый
+    возврат, «Отменить», — откат отказывает понятным текстом и ничего не удаляет."""
+    label = label_of(await migrate.run(v090_db_url, apply=True))
+    async with AsyncSession(v090_engine) as session:
+        if change == "новый возврат":
+            await service.repay_debts(session, user_id=A, direction="they_owe", person_name="Дилшод",
+                                      amount=D(50000), currency="UZS")
+        else:
+            [dilshod_return] = await fetch(v090_engine, """
+                SELECT id FROM transactions WHERE person_name = 'Дилшод' AND source = 'debt_returned'""")
+            await service.cancel_operation(session, user_id=A, transaction_id=dilshod_return.id)
+    changed = await database(v090_engine)
+
+    with pytest.raises(migrate.Refused, match="ничего не удалено: после переноса изменились долг №7"):
+        await migrate.run(v090_db_url, rollback=label)
+
+    assert await database(v090_engine) == changed
+
+
+@pytest.mark.anyio
+async def test_rollback_with_unknown_label_refuses(v090_db_url):
+    """Защищает от отката «не того»: переноса в базе не было или метки нет в журнале — отказ."""
+    with pytest.raises(migrate.Refused, match="перенос в этой базе не записывался"):
+        await migrate.run(v090_db_url, rollback="20261217-000000-0000")
+    await migrate.run(v090_db_url, apply=True)
+    with pytest.raises(migrate.Refused, match="такого запуска --apply в журнале нет"):
+        await migrate.run(v090_db_url, rollback="20261217-000000-0000")
+
+
+def test_cli_prints_dry_run_and_exits_with_refusal_text(v090_db_url, monkeypatch, capsys):
+    """Защищает запуск владельцем: без ключей — пробный прогон; отказ отката — понятный текст и код выхода не 0,
+    без трассировки; --apply и --rollback вместе не принимаются."""
+    monkeypatch.setattr(migrate, "settings", SimpleNamespace(database_url=v090_db_url))
+
+    migrate.main([])
+    assert "Пробный прогон" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as refused:
+        migrate.main(["--rollback", "20261217-000000-0000"])
+    assert "не найдена" in str(refused.value.code)
+    with pytest.raises(SystemExit):
+        migrate.main(["--apply", "--rollback", "20261217-000000-0000"])
