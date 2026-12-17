@@ -1,5 +1,6 @@
 from db.models.transaction import Transaction, TransactionType, Currency
 from db.models.debt import Debt, DebtDirection, DebtStatus
+from db.models.debt_link import DebtLink, DebtLinkRole
 from db.models.credit import Credit
 from db.models.user import User
 from db.models.user_session import UserSession
@@ -15,6 +16,7 @@ from db.models.broadcast import Broadcast, BroadcastLog
 __all__ = [
     "Transaction", "TransactionType", "Currency",
     "Debt", "DebtDirection", "DebtStatus",
+    "DebtLink", "DebtLinkRole",
     "Credit",
     "User",
     "Report",
