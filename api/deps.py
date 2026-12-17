@@ -96,10 +96,8 @@ async def get_owner_id(
             # initData передан но невалиден — считаем как атаку
             IDS.record_auth_failure(client_ip(request))
             raise HTTPException(status_code=401, detail="Unauthorized")
-    elif settings.debug:
-        user_id = settings.owner_telegram_id
     else:
-        # initData не передан вообще — просто браузер, не считаем в IDS
+        # initData не передан вообще — просто браузер, не считаем в IDS; DEBUG вход не открывает
         raise HTTPException(status_code=401, detail="Unauthorized")
 
     repo = UserRepository(db)

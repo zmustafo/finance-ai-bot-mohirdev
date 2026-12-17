@@ -30,8 +30,8 @@ class Settings(BaseSettings):
     # адрес клиента берётся из X-Forwarded-For. Пусто — адрес соединения. Не ставить «*»:
     # тогда адрес задаёт сам клиент.
     forwarded_allow_ips: str = ""
-    # КРИТИЧНО: в production обязательно выставить DEBUG=false в переменных окружения Railway/Docker.
-    # При debug=True и отсутствии X-Telegram-Init-Data сервер работает без авторизации.
+    # В production — DEBUG=false. DEBUG=true: подробный журнал, вывод SQL и CORS для любого сайта;
+    # вход в API и тогда только по подписи Telegram (X-Telegram-Init-Data).
     debug: bool = False
     # Ключ шифрования колонок БД (Fernet/AES-128).
     # Генерация: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"

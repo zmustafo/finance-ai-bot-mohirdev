@@ -6,12 +6,11 @@ const api = axios.create({
   timeout: 15000,
 })
 
-// Каждый запрос добавляет Telegram initData для аутентификации на сервере
-// В dev-режиме заголовок не отправляется — бэкенд использует owner_telegram_id (DEBUG=true)
+// Каждый запрос добавляет Telegram initData для аутентификации на сервере — в любом режиме:
+// без подписи Telegram API не пускает
 api.interceptors.request.use(config => {
   const initData = (window as any).Telegram?.WebApp?.initData
-  const isDev = import.meta.env.DEV
-  if (initData && !isDev) {
+  if (initData) {
     config.headers['X-Telegram-Init-Data'] = initData
   }
   return config
