@@ -3,7 +3,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.utils.tz import now_tashkent
@@ -23,7 +23,17 @@ class DebtLink(Base):
     """
 
     __tablename__ = "debt_links"
-    __table_args__ = (UniqueConstraint("debt_id", "transaction_id"),)
+    # База сама отказывает в неверной связи, кто бы её ни писал. create_all уже созданную таблицу не меняет:
+    # ограничения входят до первой выкладки (вопрос 32).
+    __table_args__ = (
+        UniqueConstraint("debt_id", "transaction_id"),
+        CheckConstraint("amount > 0", name="debt_links_amount_positive"),
+        CheckConstraint("role IN (" + ", ".join(f"'{role.value}'" for role in DebtLinkRole) + ")",
+                        name="debt_links_role_known"),
+        CheckConstraint("(role = 'legacy') = (transaction_id IS NULL)", name="debt_links_legacy_without_operation"),
+        Index("debt_links_one_issue_per_debt", "debt_id", unique=True, postgresql_where=text("role = 'issue'")),
+        Index("debt_links_one_legacy_per_debt", "debt_id", unique=True, postgresql_where=text("role = 'legacy'")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     debt_id: Mapped[int] = mapped_column(ForeignKey("debts.id"), nullable=False, index=True)
