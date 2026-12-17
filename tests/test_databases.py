@@ -95,6 +95,10 @@ V090_KINDS = {
                                GROUP BY t.user_id, t.person_name, t.currency
                               HAVING sum(t.amount) FILTER (WHERE t.source IN ('debt_returned', 'debt_paid'))
                                    > sum(t.amount) FILTER (WHERE t.source IN ('debt_given', 'debt_taken'))) p""",
+    "два открытых долга человека в боте и возврат «📥 Приход»": """
+        SELECT count(*) FROM transactions t WHERE t.source = 'debt_returned' AND t.person_name IS NULL
+           AND (SELECT count(*) FROM debts d WHERE d.user_id = t.user_id AND d.direction = 'they_owe'
+                   AND t.description = 'Вернул долг: ' || d.person_name AND d.paid_amount > 0) > 1""",
     "долг с кодом валюты не из списка": "SELECT count(*) FROM debts WHERE currency NOT IN ('UZS', 'USD', 'RUB')",
     "долг второго пользователя с тем же именем": """
         SELECT count(*) FROM debts a JOIN debts b ON b.person_name = a.person_name AND b.user_id <> a.user_id""",

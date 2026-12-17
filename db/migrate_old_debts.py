@@ -1,0 +1,330 @@
+"""Перенос старых записей долгов в «одну правду» (этап 1б, F2) — один раз, до старта новой версии.
+
+    python -m db.migrate_old_debts           пробный прогон: план и отчёт, в базе ничего не меняется
+    python -m db.migrate_old_debts --apply   перенос одной транзакцией; печатает метку запуска
+
+База — DATABASE_URL настроек приложения. Правила — docs/ARCHITECTURE.md, раздел 3, «Старые записи»: строки debts
+и transactions не меняются и не удаляются, добавляются только связи debt_links, документы долгов вида 5 и строки
+журнала debt_migration_log; что нельзя связать однозначно, остаётся как есть и попадает в отчёт.
+"""
+import argparse
+import asyncio
+import secrets
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import timedelta
+from decimal import Decimal
+from typing import Optional
+
+from sqlalchemy import inspect, select, text
+from sqlalchemy.engine import Row, make_url
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from core.services.debts import _OPERATIONS, _status
+from core.utils.tz import now_tashkent
+from db.base import Base
+from db.models import Debt, DebtLink, DebtLinkRole, DebtMigrationLog, Transaction
+
+DEBTS, OPERATIONS, LINKS, LOG = Debt.__table__, Transaction.__table__, DebtLink.__table__, DebtMigrationLog.__table__
+ISSUE, REPAYMENT, LEGACY = DebtLinkRole.ISSUE.value, DebtLinkRole.REPAYMENT.value, DebtLinkRole.LEGACY.value
+# источник операции долга → роль её связи и направление долга, как у сервиса и у Mini App v0.9.0
+KIND = {source: (role.value, direction) for (role, direction), (_, source, _) in _OPERATIONS.items()}
+WINDOW = timedelta(minutes=5)  # долг и его выдачу пишет одно действие — рядом по времени (ДОПУЩЕНИЕ, decisions.md)
+ISSUE_TEXT = {"they_owe": "Дал в долг: ", "i_owe": "Взял в долг: "}  # описание выдачи в боте — вид 1
+RETURN_TEXT = "Вернул долг: "  # описание дохода «📥 Приход» в боте — виды 2 и 3
+DEBT_STATE = ("amount", "paid_amount", "currency", "status", "is_active")
+OPERATION_STATE = ("amount", "currency", "is_active")
+LINK_STATE = ("debt_id", "transaction_id", "role", "amount")
+
+
+@dataclass
+class Plan:
+    """Что добавит запуск. Документ вида 5 — колонки debts и временный номер id < 0 (настоящий выдаст база);
+    связь — колонки debt_links, у связи с документом debt_id — его временный номер."""
+    docs: list[dict] = field(default_factory=list)
+    links: list[dict] = field(default_factory=list)
+    notes: dict[tuple[str, int], str] = field(default_factory=dict)  # («debt» или «operation», номер) → почему
+    deleted: dict[int, list[int]] = field(default_factory=dict)  # операция → удалённые долги, к которым подходит
+
+    def link(self, debt_id: int, transaction_id: Optional[int], role: str, amount: Decimal) -> None:
+        self.links.append(dict(debt_id=debt_id, transaction_id=transaction_id, role=role, amount=amount))
+
+    def document(self, user_id: int, direction: str, issue: Row) -> dict:
+        """Документ вида 5 из операции выдачи — сумма, валюта, имя, дата и описание из неё — и его связь issue."""
+        doc = dict(id=-(len(self.docs) + 1), user_id=user_id, direction=direction, person_name=issue.person_name,
+                   amount=issue.amount, currency=issue.currency, created_at=issue.date,
+                   description=issue.description, paid_amount=Decimal(0), status=None, is_active=True)
+        self.docs.append(doc)
+        self.link(doc["id"], issue.id, ISSUE, issue.amount)
+        return doc
+
+
+def _numbers(rows) -> str:
+    return ", ".join(f"№{row.id}" for row in rows)
+
+
+def _paid(debt: Row) -> Decimal:
+    return debt.paid_amount or Decimal(0)
+
+
+def _returned_by(operation: Row) -> Optional[str]:
+    """Чей возврат: person_name из Mini App и API, у бота — имя из описания «Вернул долг: …»."""
+    if operation.person_name is not None:
+        return operation.person_name
+    if (operation.description or "").startswith(RETURN_TEXT):
+        return operation.description[len(RETURN_TEXT):]
+    return None
+
+
+def _issue_fits(debt: Row, operation: Row) -> bool:
+    """Операция — выдача этого долга: те же сумма и валюта, записаны рядом по времени, а по источнику, имени
+    и описанию — вид 1, 3 или 6 (раздел 3)."""
+    if ((operation.amount, operation.currency) != (debt.amount, debt.currency)
+            or abs(operation.created_at - debt.created_at) > WINDOW):
+        return False
+    role, direction = KIND[operation.source]
+    if operation.person_name is not None:  # вид 6: POST /api/debts/
+        return role == ISSUE and direction == debt.direction and operation.person_name == debt.person_name
+    if role == ISSUE:  # вид 1: бот, имя только в описании
+        return direction == debt.direction and operation.description == ISSUE_TEXT[direction] + debt.person_name
+    # вид 3: «📥 Приход» без долга «мне должны» — долг «я должен» «Приход» и доход «Вернул долг: …»
+    return (operation.source == "debt_returned" and debt.direction == "i_owe" and debt.description == "Приход"
+            and operation.description == RETURN_TEXT + debt.person_name)
+
+
+def _return_fits(debt: Row, operation: Row) -> bool:
+    """Возврат мог погасить этот долг (виды 2 и 7): роль и направление — по источнику, тот же человек и валюта,
+    долг записан раньше возврата."""
+    return (KIND[operation.source] == (REPAYMENT, debt.direction) and debt.person_name == _returned_by(operation)
+            and debt.currency == operation.currency and debt.created_at <= operation.created_at)
+
+
+def _link_issues(plan: Plan, debts: list[Row], free: list[Row], issued: set[int]) -> list[Row]:
+    """Виды 1, 3, 6: выдача связывается с долгом, только если они подходят друг другу однозначно. Возвращает
+    операции, которые остались свободными."""
+    targets = [debt for debt in debts if debt.is_active and debt.amount > 0 and debt.id not in issued]
+    fits = {debt.id: [op for op in free if _issue_fits(debt, op)] for debt in targets}
+    claims = defaultdict(list)  # операция → долги, к которым она подходит
+    for debt in targets:
+        for op in fits[debt.id]:
+            claims[op.id].append(debt)
+    taken = set(claims)  # подошедшая к долгу операция — либо его выдача, либо неоднозначна: в другие шаги не идёт
+    for debt in targets:
+        ops = fits[debt.id]
+        if len(ops) == 1 and len(claims[ops[0].id]) == 1:
+            plan.link(debt.id, ops[0].id, ISSUE, debt.amount)
+        elif ops:
+            plan.notes[("debt", debt.id)] = f"неоднозначно: подходят операции {_numbers(ops)}"
+            for op in ops:
+                plan.notes[("operation", op.id)] = f"неоднозначно: подходит к долгам {_numbers(claims[op.id])}"
+    deleted = [debt for debt in debts if not debt.is_active and debt.amount > 0]
+    for op in free:
+        gone = [debt for debt in deleted if _issue_fits(debt, op)] if op.id not in taken else []
+        if gone:
+            plan.deleted[op.id] = [debt.id for debt in gone]
+            taken.add(op.id)
+    return [op for op in free if op.id not in taken]
+
+
+def _link_repayments(plan: Plan, debts: list[Row], free: list[Row], covered: dict[int, Decimal]) -> list[Row]:
+    """Виды 2 и 7: возврат связывается с долгом человека, у которого paid_amount ещё не покрыт связями, — не больше
+    непокрытой части; остаток возврата — переплата, без связи. Сначала возвраты бота: они точно вошли в paid_amount.
+    Бот гасил самый новый открытый долг человека — из нескольких подходящих берётся он; возврат с person_name
+    к нескольким долгам неоднозначен, ни к одному — идёт в документы вида 5. Возвращает свободные операции."""
+    returns = sorted((op for op in free if KIND[op.source][0] == REPAYMENT),
+                     key=lambda op: (op.person_name is not None, op.created_at, op.id))
+    taken = set()
+    for op in returns:
+        fit = [debt for debt in debts
+               if debt.is_active and _paid(debt) > covered[debt.id] and _return_fits(debt, op)]
+        if op.person_name is None and fit:
+            fit = [max(fit, key=lambda debt: (debt.created_at, debt.id))]
+        if len(fit) == 1:
+            part = min(op.amount, _paid(fit[0]) - covered[fit[0].id])
+            plan.link(fit[0].id, op.id, REPAYMENT, part)
+            covered[fit[0].id] += part
+        elif fit:
+            plan.notes[("operation", op.id)] = f"неоднозначно: подходит к долгам {_numbers(fit)}"
+        elif gone := [debt for debt in debts if not debt.is_active and _return_fits(debt, op)]:
+            plan.deleted[op.id] = [debt.id for debt in gone]
+        elif op.person_name is None:
+            plan.notes[("operation", op.id)] = "долг, который гасил этот возврат, не найден"
+        else:
+            continue
+        taken.add(op.id)
+    return [op for op in free if op.id not in taken]
+
+
+def _link_legacy(plan: Plan, debts: list[Row], covered: dict[int, Decimal], legacy: set[int]) -> None:
+    """Непокрытая связями часть paid_amount — одной связью legacy без операции: погашено раньше, операция
+    не найдена. Связей больше paid_amount или вторая legacy — не правится, только в отчёт."""
+    for debt in debts:
+        gap = _paid(debt) - covered[debt.id]
+        if not debt.is_active or gap == 0:
+            continue
+        if gap > 0 and debt.id not in legacy:
+            plan.link(debt.id, None, LEGACY, gap)
+            covered[debt.id] += gap
+        else:
+            plan.notes[("debt", debt.id)] = f"погашено {_paid(debt)}, а по связям {covered[debt.id]}"
+
+
+def _create_documents(plan: Plan, user_id: int, free: list[Row]) -> None:
+    """Вид 5: операции с person_name, не подошедшие к строкам debts, — документ на каждую выдачу; возвраты человека
+    в той же валюте и направлении — по документам, сначала самые старые, каждому не больше остатка."""
+    groups = defaultdict(list)
+    for op in free:
+        if op.person_name is not None:
+            groups[(op.person_name, KIND[op.source][1], op.currency)].append(op)
+    for (_, direction, _), ops in sorted(groups.items()):
+        in_order = sorted(ops, key=lambda op: (op.date, op.id))
+        docs = [plan.document(user_id, direction, op) for op in in_order if KIND[op.source][0] == ISSUE]
+        for op in (op for op in in_order if KIND[op.source][0] == REPAYMENT):
+            left = op.amount
+            for doc in docs:
+                part = min(left, doc["amount"] - doc["paid_amount"])
+                if part > 0:
+                    plan.link(doc["id"], op.id, REPAYMENT, part)
+                    doc["paid_amount"] += part
+                    left -= part
+            if left == op.amount:
+                plan.notes[("operation", op.id)] = "возврат без выдачи: у человека нет долга с остатком"
+        for doc in docs:
+            doc["status"] = _status(doc["amount"], doc["paid_amount"])
+
+
+def plan_migration(debts: list[Row], operations: list[Row], links: list[Row]) -> Plan:
+    """План переноса по каждому пользователю отдельно: сначала связи с существующими строками debts (виды 1–3,
+    6, 7) и legacy, потом документы вида 5 — так ни один долг не удваивается (раздел 3). Уже связанное
+    пропускает, поэтому повторный запуск ничего не добавляет."""
+    plan = Plan()
+    linked = {link.transaction_id for link in links}
+    issued = {link.debt_id for link in links if link.role == ISSUE}
+    legacy = {link.debt_id for link in links if link.role == LEGACY}
+    active = {op.id for op in operations if op.is_active}
+    covered = defaultdict(Decimal)  # покрыто связями — как _repaid сервиса: repayment действующих операций и legacy
+    for link in links:
+        if link.role == LEGACY or link.role == REPAYMENT and link.transaction_id in active:
+            covered[link.debt_id] += link.amount
+    debts_of, operations_of = defaultdict(list), defaultdict(list)
+    for debt in debts:
+        debts_of[debt.user_id].append(debt)
+    for op in operations:
+        if op.is_active and op.id not in linked:
+            operations_of[op.user_id].append(op)
+    for user_id in sorted({*debts_of, *operations_of}):
+        free = _link_issues(plan, debts_of[user_id], operations_of[user_id], issued)
+        free = _link_repayments(plan, debts_of[user_id], free, covered)
+        _link_legacy(plan, debts_of[user_id], covered, legacy)
+        _create_documents(plan, user_id, free)
+    return plan
+
+
+async def _load(conn: AsyncConnection) -> tuple[list[Row], list[Row], list[Row]]:
+    """Все долги, все операции долгов и связи; на базе v0.9.0 таблицы связей ещё нет — связей нет."""
+    has_links = await conn.run_sync(lambda sync_conn: inspect(sync_conn).has_table(LINKS.name))
+    debts = (await conn.execute(select(DEBTS).order_by(DEBTS.c.id))).all()
+    operations = (await conn.execute(
+        select(OPERATIONS).where(OPERATIONS.c.source.in_(list(KIND))).order_by(OPERATIONS.c.id))).all()
+    links = (await conn.execute(select(LINKS).order_by(LINKS.c.id))).all() if has_links else []
+    return debts, operations, links
+
+
+def _json(value):
+    return str(value) if isinstance(value, Decimal) else value
+
+
+async def _states(conn: AsyncConnection, action: str, ids: list[int]) -> dict[int, dict]:
+    """Состояние строк, которое журнал запоминает после запуска, а откат сверяет: у связи — её поля, у долга
+    и операции — денежные поля и номера всех их связей."""
+    if action == "link":
+        rows = (await conn.execute(select(LINKS).where(LINKS.c.id.in_(ids)))).all()
+        return {row.id: {name: _json(row._mapping[name]) for name in LINK_STATE} for row in rows}
+    table, names, column = ((OPERATIONS, OPERATION_STATE, LINKS.c.transaction_id) if action == "operation"
+                            else (DEBTS, DEBT_STATE, LINKS.c.debt_id))
+    links = defaultdict(list)
+    for owner, link_id in await conn.execute(select(column, LINKS.c.id).where(column.in_(ids)).order_by(LINKS.c.id)):
+        links[owner].append(link_id)
+    rows = (await conn.execute(select(table).where(table.c.id.in_(ids)))).all()
+    return {row.id: {**{name: _json(row._mapping[name]) for name in names}, "links": links[row.id]} for row in rows}
+
+
+async def _write(conn: AsyncConnection, plan: Plan, label: str) -> None:
+    """Документы, связи и журнал запуска: созданные связи и документы, старые долги и операции, которые он связал."""
+    ids = {}
+    for doc in plan.docs:
+        values = {name: value for name, value in doc.items() if name != "id"}
+        ids[doc["id"]] = await conn.scalar(DEBTS.insert().values(values).returning(DEBTS.c.id))
+    link_ids = []
+    for link in plan.links:
+        values = {**link, "debt_id": ids.get(link["debt_id"], link["debt_id"])}
+        link_ids.append(await conn.scalar(LINKS.insert().values(values).returning(LINKS.c.id)))
+    touched = {
+        "link": link_ids,
+        "debt": list(ids.values()),
+        "old_debt": sorted({link["debt_id"] for link in plan.links if link["debt_id"] > 0}),
+        "operation": sorted({link["transaction_id"] for link in plan.links if link["transaction_id"] is not None}),
+    }
+    for action, row_ids in touched.items():
+        if row_ids:
+            states = await _states(conn, action, row_ids)
+            await conn.execute(LOG.insert(), [dict(label=label, action=action, row_id=row_id, state=states[row_id])
+                                              for row_id in row_ids])
+
+
+def _summary(plan: Plan) -> str:
+    roles = Counter(link["role"] for link in plan.links)
+    return (f"Связей выдачи (issue) — {roles[ISSUE]}, возврата (repayment) — {roles[REPAYMENT]}, «погашено раньше» "
+            f"(legacy) — {roles[LEGACY]}; документов вида 5 — {len(plan.docs)}.")
+
+
+async def _dry_run(conn: AsyncConnection) -> list[str]:
+    """Только чтение: транзакция READ ONLY с одним снимком базы — записать в ней база не даст."""
+    await conn.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+    plan = plan_migration(*await _load(conn))
+    return ["Пробный прогон — в базе ничего не изменено. Перенести: python -m db.migrate_old_debts --apply",
+            f"Будет добавлено: {_summary(plan)}"]
+
+
+async def _apply(conn: AsyncConnection) -> list[str]:
+    """Перенос в одной транзакции. Пока она идёт, долги, операции и связи никто не меняет (EXCLUSIVE: читать можно,
+    писать и блокировать строки — нет). Таблиц пилота на базе v0.9.0 ещё нет: их создаёт эта же транзакция."""
+    await conn.execute(text("LOCK TABLE debts, transactions IN EXCLUSIVE MODE"))
+    await conn.run_sync(Base.metadata.create_all, tables=[LINKS, LOG])
+    await conn.execute(text("LOCK TABLE debt_links, debt_migration_log IN EXCLUSIVE MODE"))
+    plan = plan_migration(*await _load(conn))
+    if not plan.links:
+        return ["Переносить нечего: всё, что можно связать, уже связано. Ничего не записано."]
+    label = f"{now_tashkent():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+    await _write(conn, plan, label)
+    return [f"Перенос записан, метка {label}. Откат: python -m db.migrate_old_debts --rollback {label}",
+            f"Добавлено: {_summary(plan)}"]
+
+
+async def run(url, *, apply: bool = False) -> str:
+    """Пробный прогон или перенос (apply) на базе url; возвращает текст для владельца. Сбой — исключение, и в базе
+    ничего не меняется: транзакция откатывается."""
+    engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+    try:
+        async with engine.connect() as conn:
+            lines = [f"База: {make_url(url).render_as_string(hide_password=True)}"]
+            lines += await (_apply(conn) if apply else _dry_run(conn))
+            await (conn.commit() if apply else conn.rollback())
+        return "\n".join(lines)
+    finally:
+        await engine.dispose()
+
+
+def main(argv: Optional[list[str]] = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m db.migrate_old_debts",
+                                     description="Перенос старых записей долгов (этап 1б). Без ключей — пробный прогон.")
+    parser.add_argument("--apply", action="store_true", help="перенести: записать связи, документы и журнал")
+    args = parser.parse_args(argv)
+    from config.settings import settings
+    print(asyncio.run(run(settings.database_url, apply=args.apply)))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

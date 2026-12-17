@@ -124,7 +124,9 @@ V090_MODEL_TABLES = (
     "bot_messages", "broadcast_logs", "broadcasts", "budgets", "chat_messages", "credits", "debts",
     "deposits", "goals", "reports", "saved_payments", "transactions", "user_sessions", "users",
 )
+PILOT_TABLES = ("debt_links", "debt_migration_log")  # их создаёт старт новой версии или --apply переноса
 V090_USER_ID = 700000001  # вымышленный Telegram id
+V090_T0 = datetime(2026, 11, 2, 10, 0)  # время первой записи базы v0.9.0
 # Тип и категория операции долга по источнику — как их пишут бот и маршруты v0.9.0 (снимок, не текущий код)
 V090_DEBT_OPERATIONS = {
     "debt_given": ("expense", "Долг выдан"), "debt_taken": ("income", "Долг получен"),
@@ -191,7 +193,7 @@ def v090_rows() -> dict[str, list[dict]]:
     """Вымышленные строки, как их пишет v0.9.0, — все девять видов из docs/ARCHITECTURE.md, раздел 3, и трудные
     случаи переноса: возврат из Mini App на две выдачи, переплаты, код валюты не из списка, удалённые записи,
     второй пользователь с тем же именем. paid_amount и статус — как их оставляет DebtRepository.mark_returned."""
-    t0 = datetime(2026, 11, 2, 10, 0)
+    t0 = V090_T0
     second, hour, day = timedelta(seconds=1), timedelta(hours=1), timedelta(days=1)
     a, b = V090_USER_ID, V090_USER_ID + 1
     users = [
@@ -211,10 +213,11 @@ def v090_rows() -> dict[str, list[dict]]:
 
     def op(user_id, source, amount, currency, at, **extra) -> dict:
         tx_type, category = V090_DEBT_OPERATIONS[source]
-        return dict(user_id=user_id, type=tx_type, amount=Decimal(amount), currency=currency, category=category,
-                    source=source, date=at, created_at=at, **extra)
+        return {**dict(user_id=user_id, type=tx_type, amount=Decimal(amount), currency=currency, category=category,
+                       source=source, date=at, created_at=at), **extra}
 
-    sardor, olga, kamola, timur, nodira, jasur, dilshod, ulugbek, sardor_b = (t0 + k * hour for k in range(9))
+    sardor, olga, kamola, timur, nodira, jasur, dilshod, ulugbek, sardor_b, madina, lola = (
+        t0 + k * hour for k in range(11))
     debts = [
         # вид 1: «📤 Расход» в боте — строка debts с описанием «Расход» (bot/handlers/debts.py). Вид 2: «📥 Приход»
         # вернул 200 000 и 50 000, операцию на 50 000 потом удалили (вид 8) — paid_amount остался 250 000
@@ -239,6 +242,14 @@ def v090_rows() -> dict[str, list[dict]]:
         # второй пользователь с тем же именем: долг из бота и «📥 Приход» на 30 000
         debt(b, "they_owe", "Сардор", "70000", "UZS", sardor_b, description="Расход",
              paid_amount=Decimal("30000"), status="partial"),
+        # один долг из бота записан дважды за минуту — какая операция к какому долгу, однозначно не сказать
+        debt(b, "they_owe", "Мадина", "10000", "UZS", madina, description="Расход"),
+        debt(b, "they_owe", "Мадина", "10000", "UZS", madina + 30 * second, description="Расход"),
+        # два открытых долга человека в боте: «📥 Приход» гасил самый новый открытый, без переноса на старый
+        debt(b, "they_owe", "Лола", "50000", "UZS", lola, description="Расход",
+             paid_amount=Decimal("20000"), status="partial"),
+        debt(b, "they_owe", "Лола", "30000", "UZS", lola + hour, description="Расход",
+             paid_amount=Decimal("30000"), status="closed"),
     ]
     transactions = [
         # вид 1: выдачи из бота — без person_name, имя только в описании
@@ -248,6 +259,12 @@ def v090_rows() -> dict[str, list[dict]]:
         op(a, "debt_given", "100", "EUR", jasur + second, description="Дал в долг: Жасур"),
         op(a, "debt_given", "60000", "UZS", ulugbek + second, description="Дал в долг: Улугбек"),
         op(b, "debt_given", "70000", "UZS", sardor_b + second, description="Дал в долг: Сардор"),
+        op(b, "debt_given", "10000", "UZS", madina + second, description="Дал в долг: Мадина"),
+        op(b, "debt_given", "10000", "UZS", madina + 31 * second, description="Дал в долг: Мадина"),
+        op(b, "debt_given", "50000", "UZS", lola + second, description="Дал в долг: Лола"),
+        op(b, "debt_given", "30000", "UZS", lola + hour + second, description="Дал в долг: Лола"),
+        op(b, "debt_returned", "40000", "UZS", t0 + 6 * day, description="Вернул долг: Лола"),
+        op(b, "debt_returned", "20000", "UZS", t0 + 7 * day, description="Вернул долг: Лола"),
         # вид 2: «📥 Приход» на открытый долг — доход на всю введённую сумму, без person_name
         op(a, "debt_returned", "200000", "UZS", t0 + 2 * day, description="Вернул долг: Сардор"),
         op(a, "debt_returned", "50000", "UZS", t0 + 3 * day, description="Вернул долг: Сардор", is_active=False),
@@ -261,7 +278,9 @@ def v090_rows() -> dict[str, list[dict]]:
         # вид 5: долг из Mini App — только операции с person_name, строки debts нет (POST /api/debts/add_tx);
         # возврат 350 000 больше остатка первой выдачи — пойдёт на две; выдачу на 50 000 удалили (вид 8)
         op(a, "debt_given", "300000", "UZS", t0 + day, person_name="Бекзод"),
-        op(a, "debt_given", "200000", "UZS", t0 + 2 * day, person_name="Бекзод"),
+        # записана позже задним числом (date из запроса), с описанием
+        op(a, "debt_given", "200000", "UZS", t0 + 2 * day, person_name="Бекзод", description="на телефон",
+           created_at=t0 + 2 * day + 3 * hour),
         op(a, "debt_given", "50000", "UZS", t0 + 3 * day, person_name="Бекзод", is_active=False),
         op(a, "debt_returned", "100000", "UZS", t0 + 5 * day, person_name="Бекзод"),
         op(a, "debt_returned", "350000", "UZS", t0 + 6 * day, person_name="Бекзод"),
@@ -269,6 +288,8 @@ def v090_rows() -> dict[str, list[dict]]:
         op(a, "debt_taken", "50", "USD", t0 + day, person_name="Азиз"),
         op(a, "debt_paid", "70", "USD", t0 + 3 * day, person_name="Азиз"),
         op(b, "debt_given", "300000", "UZS", t0 + day, person_name="Бекзод"),
+        # возврат в Mini App человеку без выдачи
+        op(a, "debt_returned", "25000", "UZS", t0 + 7 * day, person_name="Шахло"),
         # вид 9: возврат, который ИИ-разбор записал обычным доходом
         dict(user_id=a, type="income", amount=Decimal("40000"), currency="UZS", category="Прочее",
              description="Сардор вернул 40 000", date=t0 + 8 * day, created_at=t0 + 8 * day),

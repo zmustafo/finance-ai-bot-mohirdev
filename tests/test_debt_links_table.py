@@ -10,7 +10,7 @@ from sqlalchemy.pool import NullPool
 import db.base
 import main as app_start
 from api import main as api_main
-from conftest import own_db_url
+from conftest import PILOT_TABLES, own_db_url
 from db.models import Debt, Transaction
 
 
@@ -25,11 +25,11 @@ async def run_start(monkeypatch, url) -> None:
 
 
 async def old_rows(engine) -> dict[str, list]:
-    """Все строки всех таблиц, кроме debt_links, по порядку первой колонки."""
+    """Все строки всех таблиц, кроме таблиц пилота, по порядку первой колонки."""
     async with engine.connect() as conn:
         tables = await conn.run_sync(lambda sync_conn: inspect(sync_conn).get_table_names())
         return {table: (await conn.execute(text(f'SELECT * FROM "{table}" ORDER BY 1'))).all()
-                for table in sorted(tables) if table != "debt_links"}
+                for table in sorted(tables) if table not in PILOT_TABLES}
 
 
 CHECKS = {"debt_links_amount_positive", "debt_links_role_known", "debt_links_legacy_without_operation"}
