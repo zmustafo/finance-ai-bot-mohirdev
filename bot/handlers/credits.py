@@ -1,4 +1,5 @@
 from datetime import datetime
+from html import escape
 
 from core.utils.tz import now_tashkent
 
@@ -43,7 +44,7 @@ async def cmd_credits(message: Message):
     for c in credits:
         next_pay = c.next_payment_date.strftime("%d.%m") if c.next_payment_date else "—"
         lines.append(
-            f"• {c.bank_name}: остаток <b>{c.remaining_amount:,.0f} {c.currency}</b>\n"
+            f"• {escape(c.bank_name)}: остаток <b>{c.remaining_amount:,.0f} {escape(c.currency)}</b>\n"
             f"  💳 {c.monthly_payment:,.0f}/мес | следующий платёж: {next_pay}"
         )
 
@@ -132,7 +133,7 @@ async def add_credit_start_date(message: Message, state: FSMContext):
 
     await message.answer(
         f"✅ <b>Кредит:</b>\n\n"
-        f"🏦 Банк: <b>{data['bank_name']}</b>\n"
+        f"🏦 Банк: <b>{escape(data['bank_name'])}</b>\n"
         f"💰 Сумма: <b>{amount:,.0f} UZS</b>\n"
         f"📈 Ставка: <b>{rate}% годовых</b>\n"
         f"📅 Срок: <b>{months} мес.</b>\n"
@@ -168,7 +169,7 @@ async def add_credit_confirm(message: Message, state: FSMContext):
             next_payment_date=data["next_payment"],
         )
 
-    await message.answer(f"✅ Кредит в {credit.bank_name} добавлен! (ID: #{credit.id})")
+    await message.answer(f"✅ Кредит в {escape(credit.bank_name)} добавлен! (ID: #{credit.id})")
 
 
 @router.callback_query(F.data.startswith("credit:"))
@@ -189,8 +190,8 @@ async def handle_credit_callback(callback: CallbackQuery, state: FSMContext):
             progress = int(credit.paid_amount / credit.total_amount * 100) if credit.total_amount else 0
             next_pay = credit.next_payment_date.strftime("%d.%m.%Y") if credit.next_payment_date else "—"
             text = (
-                f"🏦 <b>{credit.bank_name}</b>\n\n"
-                f"💰 Общая сумма: {credit.total_amount:,.0f} {credit.currency}\n"
+                f"🏦 <b>{escape(credit.bank_name)}</b>\n\n"
+                f"💰 Общая сумма: {credit.total_amount:,.0f} {escape(credit.currency)}\n"
                 f"✅ Выплачено: {credit.paid_amount:,.0f} ({progress}%)\n"
                 f"📌 Остаток: <b>{credit.remaining_amount:,.0f}</b>\n"
                 f"💳 Платёж/мес: {credit.monthly_payment:,.0f}\n"
@@ -213,7 +214,7 @@ async def handle_credit_callback(callback: CallbackQuery, state: FSMContext):
                 )
             ]])
             await callback.message.edit_text(
-                f"💳 <b>Внести платёж по кредиту {credit.bank_name}</b>\n\n"
+                f"💳 <b>Внести платёж по кредиту {escape(credit.bank_name)}</b>\n\n"
                 f"Введи произвольную сумму или нажми кнопку:",
                 parse_mode="HTML",
                 reply_markup=keyboard,
@@ -231,7 +232,7 @@ async def handle_credit_callback(callback: CallbackQuery, state: FSMContext):
                 status = "закрыт 🎉" if not updated.is_active else f"остаток {updated.remaining_amount:,.0f} сум"
                 await callback.message.edit_text(
                     f"✅ Платёж <b>{credit.monthly_payment:,.0f} сум</b> внесён!\n"
-                    f"🏦 {credit.bank_name}: {status}",
+                    f"🏦 {escape(credit.bank_name)}: {status}",
                     parse_mode="HTML",
                 )
             return
@@ -241,7 +242,7 @@ async def handle_credit_callback(callback: CallbackQuery, state: FSMContext):
             if not credit:
                 await callback.answer("Кредит не найден", show_alert=True)
                 return
-            lines = [f"📋 <b>График платежей — {credit.bank_name}</b>\n"]
+            lines = [f"📋 <b>График платежей — {escape(credit.bank_name)}</b>\n"]
             remaining = float(credit.total_amount) - float(credit.paid_amount)
             paid_months = credit.paid_months
             r = float(credit.interest_rate or 0) / 100 / 12
@@ -290,7 +291,7 @@ async def handle_credit_callback(callback: CallbackQuery, state: FSMContext):
             for c in credits:
                 next_pay = c.next_payment_date.strftime("%d.%m") if c.next_payment_date else "—"
                 lines.append(
-                    f"• {c.bank_name}: остаток <b>{c.remaining_amount:,.0f} {c.currency}</b>\n"
+                    f"• {escape(c.bank_name)}: остаток <b>{c.remaining_amount:,.0f} {escape(c.currency)}</b>\n"
                     f"  💳 {c.monthly_payment:,.0f}/мес | следующий платёж: {next_pay}"
                 )
             await callback.message.edit_text(
@@ -330,6 +331,6 @@ async def pay_credit_custom_amount(message: Message, state: FSMContext):
     status = "закрыт 🎉" if not updated.is_active else f"остаток {updated.remaining_amount:,.0f} сум"
     await message.answer(
         f"✅ Платёж <b>{amount:,.0f} сум</b> внесён!\n"
-        f"🏦 {credit.bank_name}: {status}",
+        f"🏦 {escape(credit.bank_name)}: {status}",
         parse_mode="HTML",
     )

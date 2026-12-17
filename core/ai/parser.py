@@ -5,6 +5,7 @@ AI-парсер текстовых сообщений.
 """
 import json
 import re
+from html import escape
 from typing import Any
 
 from core.utils.tz import now_tashkent
@@ -252,11 +253,11 @@ async def parse_text(text: str) -> dict:
 
 
 def format_confirmation_text(parsed: dict) -> str:
-    """Форматирует карточку подтверждения для отправки пользователю."""
+    """Карточка подтверждения (HTML): значения из текста пользователя экранированы."""
     op_type = parsed.get("type")
     amount = parsed.get("amount", 0)
     currency = parsed.get("currency", "UZS")
-    amount_str = f"{amount:,.0f} {currency}"
+    amount_str = f"{amount:,.0f} {escape(str(currency))}"
 
     if op_type == "expense":
         category = parsed.get("category", "Прочее")
@@ -265,9 +266,9 @@ def format_confirmation_text(parsed: dict) -> str:
         return (
             f"📤 <b>Расход распознан:</b>\n\n"
             f"💰 Сумма: <b>{amount_str}</b>\n"
-            f"🏷 Категория: <b>{category}</b>\n"
-            f"📝 Описание: {description}\n"
-            f"📅 Дата: {date}"
+            f"🏷 Категория: <b>{escape(str(category))}</b>\n"
+            f"📝 Описание: {escape(str(description))}\n"
+            f"📅 Дата: {escape(str(date))}"
         )
     elif op_type == "income":
         source = parsed.get("source", "")
@@ -276,17 +277,17 @@ def format_confirmation_text(parsed: dict) -> str:
         return (
             f"📥 <b>Доход распознан:</b>\n\n"
             f"💰 Сумма: <b>{amount_str}</b>\n"
-            f"🏦 Источник: {source or description}\n"
-            f"📅 Дата: {date}"
+            f"🏦 Источник: {escape(str(source or description))}\n"
+            f"📅 Дата: {escape(str(date))}"
         )
     elif op_type in ("debt_gave", "debt_received"):
         person = parsed.get("person_name", "?")
         due_date = parsed.get("due_date")
         arrow = "👤 Мне должен" if op_type == "debt_gave" else "👤 Я должен"
-        due_str = f"\n📅 Срок: {due_date}" if due_date else ""
+        due_str = f"\n📅 Срок: {escape(str(due_date))}" if due_date else ""
         return (
             f"🤝 <b>Долг распознан:</b>\n\n"
-            f"{arrow}: <b>{person}</b>\n"
+            f"{arrow}: <b>{escape(str(person))}</b>\n"
             f"💰 Сумма: <b>{amount_str}</b>"
             f"{due_str}"
         )

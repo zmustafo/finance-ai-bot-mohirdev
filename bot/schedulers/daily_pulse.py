@@ -4,6 +4,7 @@
 Каждый вечер в 22:00 UTC+5 отправляет визуальный отчёт пользователям с daily_report_enabled=True.
 """
 import logging
+from html import escape
 
 from aiogram import Bot
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -43,7 +44,7 @@ async def send_daily_pulse(bot: Bot) -> None:
                 continue
             await bot.send_message(
                 chat_id=telegram_id,
-                text=f"☀️ <b>Финансовый пульс</b>\n\n{text}",
+                text=f"☀️ <b>Финансовый пульс</b>\n\n{escape(text)}",
                 parse_mode="HTML",
             )
         except Exception as e:

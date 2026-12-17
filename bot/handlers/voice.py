@@ -4,6 +4,7 @@
 """
 import asyncio
 import logging
+from html import escape
 
 import httpx
 from aiogram import F, Router
@@ -71,7 +72,7 @@ async def handle_voice_message(message: Message, state: FSMContext):
         # uz-UZ часто даёт латиницу/мусор — не показываем его пользователю
         display = ru if ru else uz
 
-        await message.answer(f"🎤 <b>Распознал:</b> <i>{display}</i>", parse_mode="HTML")
+        await message.answer(f"🎤 <b>Распознал:</b> <i>{escape(display)}</i>", parse_mode="HTML")
 
         # Передаём оба варианта Claude — он выберет где финансовый смысл
         if uz and ru and uz.lower() != ru.lower():
@@ -84,7 +85,7 @@ async def handle_voice_message(message: Message, state: FSMContext):
 
         if op_type == "unknown":
             await message.answer(
-                f"🤔 Не смог определить операцию:\n«{display}»\n\n"
+                f"🤔 Не смог определить операцию:\n«{escape(display)}»\n\n"
                 "Попробуй иначе:\n"
                 "🎤 <i>«На такси потратил 20 тысяч»</i>\n"
                 "🎤 <i>«Taksiga 35 ming to'ladim»</i>\n"

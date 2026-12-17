@@ -1,3 +1,5 @@
+from html import escape
+
 from aiogram import F, Router
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
@@ -124,7 +126,7 @@ async def cmd_start(message: Message, state: FSMContext):
                 ),
             )
         await message.answer(
-            _T[lang]["welcome_back"](name),
+            _T[lang]["welcome_back"](escape(name)),
             parse_mode="HTML",
             reply_markup=main_menu_keyboard(settings.mini_app_url),
         )
@@ -201,7 +203,7 @@ async def handle_registration_contact(message: Message, state: FSMContext):
 
     name = message.from_user.first_name or ("друг" if lang == "ru" else "do'stim")
     await message.answer(
-        _T[lang]["registered"](name),
+        _T[lang]["registered"](escape(name)),
         parse_mode="HTML",
         reply_markup=main_menu_keyboard(settings.mini_app_url),
     )

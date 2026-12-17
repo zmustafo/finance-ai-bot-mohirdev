@@ -1,3 +1,5 @@
+from html import escape
+
 from core.utils.tz import now_tashkent
 
 from aiogram import F, Router
@@ -34,4 +36,4 @@ async def cmd_report(message: Message):
         return
 
     report_text = await generate_monthly_report(summary, category_stats, prev_summary)
-    await message.answer(report_text, parse_mode="HTML")
+    await message.answer(escape(report_text), parse_mode="HTML")

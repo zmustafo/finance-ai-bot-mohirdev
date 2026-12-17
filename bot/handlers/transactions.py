@@ -3,6 +3,7 @@
 текст → AI-парсинг → карточка подтверждения → сохранение в БД.
 """
 from datetime import datetime, timedelta
+from html import escape
 
 from core.utils.tz import now_tashkent
 
@@ -35,7 +36,7 @@ async def handle_text_message(message: Message, state: FSMContext):
     if op_type == "unknown":
         await message.answer(
             f"🤔 Не смог распознать операцию.\n"
-            f"<i>{parsed.get('message', '')}</i>\n\n"
+            f"<i>{escape(str(parsed.get('message', '')))}</i>\n\n"
             "Попробуй написать иначе, например:\n"
             "<code>Поел в кафе 45000 сум</code>",
             parse_mode="HTML",
@@ -182,8 +183,8 @@ async def handle_history_period(callback: CallbackQuery):
         icon = "📥" if tx.type == "income" else "📤"
         date_str = tx.date.strftime("%d.%m")
         lines.append(
-            f"{icon} {date_str} | <b>{tx.amount:,.0f} {tx.currency}</b> | "
-            f"{tx.category or tx.description or '—'}"
+            f"{icon} {date_str} | <b>{tx.amount:,.0f} {escape(tx.currency)}</b> | "
+            f"{escape(tx.category or tx.description or '—')}"
         )
 
     if len(transactions) > 20:

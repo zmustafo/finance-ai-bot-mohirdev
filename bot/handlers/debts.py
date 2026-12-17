@@ -1,4 +1,5 @@
 from datetime import datetime
+from html import escape
 
 from core.utils.tz import now_tashkent
 
@@ -63,8 +64,8 @@ async def save_debt_from_parsed(callback: CallbackQuery, parsed: dict):
     direction_text = "Мне должен" if direction == DebtDirection.THEY_OWE else "Я должен"
     await callback.message.edit_text(
         f"✅ Долг записан! (ID: #{debt.id})\n\n"
-        f"👤 {direction_text}: <b>{debt.person_name}</b>\n"
-        f"💰 <b>{debt.amount:,.0f} {debt.currency}</b>"
+        f"👤 {direction_text}: <b>{escape(debt.person_name)}</b>\n"
+        f"💰 <b>{debt.amount:,.0f} {escape(debt.currency)}</b>"
         + (f"\n📅 Срок: {due_date.strftime('%d.%m.%Y')}" if due_date else ""),
         parse_mode="HTML",
         reply_markup=None,
@@ -151,15 +152,15 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
         )
 
         if net > 0:
-            balance_line = f"📥 Мне должны: <b>{net:,.0f} {currency}</b>"
+            balance_line = f"📥 Мне должны: <b>{net:,.0f} {escape(currency)}</b>"
         elif net < 0:
-            balance_line = f"📤 Я должен: <b>{abs(net):,.0f} {currency}</b>"
+            balance_line = f"📤 Я должен: <b>{abs(net):,.0f} {escape(currency)}</b>"
         else:
             balance_line = "✅ Баланс нулевой"
 
         active = person["active_count"]
         text = (
-            f"👤 <b>{person_name}</b>\n\n"
+            f"👤 <b>{escape(person_name)}</b>\n\n"
             f"{balance_line}\n"
             f"📊 Активных долгов: {active}"
         )
@@ -175,7 +176,7 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
         await state.set_state(PersonDebt.waiting_income_amount)
         await state.update_data(person_idx=idx, person_name=person_name)
         await callback.message.edit_text(
-            f"📥 <b>Получил от {person_name}</b>\n\n"
+            f"📥 <b>Получил от {escape(person_name)}</b>\n\n"
             "Введи сумму:",
             parse_mode="HTML",
             reply_markup=None,
@@ -188,7 +189,7 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
         await state.set_state(PersonDebt.waiting_expense_amount)
         await state.update_data(person_idx=idx, person_name=person_name)
         await callback.message.edit_text(
-            f"📤 <b>Дал {person_name}</b>\n\n"
+            f"📤 <b>Дал {escape(person_name)}</b>\n\n"
             "Введи сумму:",
             parse_mode="HTML",
             reply_markup=None,
@@ -237,7 +238,7 @@ async def handle_person_income(message: Message, state: FSMContext):
             )
             status = "закрыт ✅" if updated.status == "closed" else f"остаток {float(updated.amount) - float(updated.paid_amount):,.0f}"
             await message.answer(
-                f"✅ Записано! {person_name} вернул <b>{amount:,.0f}</b> сум\n"
+                f"✅ Записано! {escape(person_name)} вернул <b>{amount:,.0f}</b> сум\n"
                 f"📌 Долг {status}",
                 parse_mode="HTML",
             )
@@ -257,7 +258,7 @@ async def handle_person_income(message: Message, state: FSMContext):
                 source="debt_returned", date=now_tashkent(),
             )
             await message.answer(
-                f"✅ Записано! Получил от {person_name}: <b>{amount:,.0f} сум</b>",
+                f"✅ Записано! Получил от {escape(person_name)}: <b>{amount:,.0f} сум</b>",
                 parse_mode="HTML",
             )
 
@@ -297,7 +298,7 @@ async def handle_person_expense(message: Message, state: FSMContext):
         )
 
     await message.answer(
-        f"✅ Записано! Дал {person_name}: <b>{amount:,.0f} сум</b>\n"
-        f"📤 Долг {person_name} увеличен",
+        f"✅ Записано! Дал {escape(person_name)}: <b>{amount:,.0f} сум</b>\n"
+        f"📤 Долг {escape(person_name)} увеличен",
         parse_mode="HTML",
     )

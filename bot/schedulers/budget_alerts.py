@@ -4,6 +4,7 @@
 """
 import logging
 from collections import defaultdict
+from html import escape
 
 from aiogram import Bot
 from sqlalchemy import select
@@ -56,7 +57,7 @@ async def check_budget_alerts(bot: Bot) -> None:
                     try:
                         await safe_send(bot, user_id, text=(
                             f"🚨 <b>Лимит бюджета превышен!</b>\n\n"
-                            f"📂 Категория: <b>{budget.category}</b>\n"
+                            f"📂 Категория: <b>{escape(budget.category)}</b>\n"
                             f"💸 Потрачено: <b>{spent:,.0f} UZS</b>\n"
                             f"🎯 Лимит: <b>{limit:,.0f} UZS</b>\n"
                             f"📊 Использовано: <b>{pct:.0f}%</b>"
@@ -71,7 +72,7 @@ async def check_budget_alerts(bot: Bot) -> None:
                     try:
                         await safe_send(bot, user_id, text=(
                             f"⚠️ <b>Бюджет на исходе</b>\n\n"
-                            f"📂 Категория: <b>{budget.category}</b>\n"
+                            f"📂 Категория: <b>{escape(budget.category)}</b>\n"
                             f"💸 Потрачено: <b>{spent:,.0f} UZS</b> из <b>{limit:,.0f} UZS</b>\n"
                             f"📊 Использовано: <b>{pct:.0f}%</b>\n\n"
                             f"💡 Остаток: <b>{limit - spent:,.0f} UZS</b>"

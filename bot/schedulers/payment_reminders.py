@@ -4,6 +4,7 @@
 у кого через 1, 2 или 3 дня наступает день оплаты, и шлём уведомление.
 """
 import logging
+from html import escape
 
 from core.utils.tz import now_tashkent
 from core.utils.safe_send import safe_send
@@ -63,11 +64,11 @@ async def send_payment_reminders(bot: Bot) -> None:
             for p, label in items:
                 lines.append(
                     f"{label}\n"
-                    f"<b>{p.name}</b> — {_fmt_amount(float(p.amount))} UZS\n"
+                    f"<b>{escape(p.name)}</b> — {_fmt_amount(float(p.amount))} UZS\n"
                     f"📅 {p.due_day}-го числа каждого месяца"
                 )
                 if p.note:
-                    lines.append(f"📝 {p.note}")
+                    lines.append(f"📝 {escape(p.note)}")
                 lines.append("")
 
             await safe_send(bot, user_id, text="\n".join(lines))

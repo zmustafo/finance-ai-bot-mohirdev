@@ -9,6 +9,12 @@ from bot.schedulers import budget_alerts
 from config.settings import settings
 
 
+@asynccontextmanager
+async def fake_session():
+    """Вместо async_session_maker: сессия не нужна, репозитории подменены."""
+    yield MagicMock()
+
+
 def voice_message() -> MagicMock:
     """Голосовое сообщение: файл скачивается, ответы бота копятся в message.answer."""
     message = MagicMock()
@@ -39,13 +45,8 @@ async def run_budget_alerts(monkeypatch, category: str) -> AsyncMock:
         get_all_users_budgets=AsyncMock(return_value=[budget]), update_alert_flag=AsyncMock()
     )
     tx_repo = SimpleNamespace(get_category_stats=AsyncMock(return_value=[{"category": category, "total": 150.0}]))
-
-    @asynccontextmanager
-    async def session_maker():
-        yield MagicMock()
-
     send = AsyncMock()
-    monkeypatch.setattr(budget_alerts, "async_session_maker", session_maker)
+    monkeypatch.setattr(budget_alerts, "async_session_maker", fake_session)
     monkeypatch.setattr(budget_alerts, "BudgetRepository", lambda session: budget_repo)
     monkeypatch.setattr(budget_alerts, "TransactionRepository", lambda session: tx_repo)
     monkeypatch.setattr(budget_alerts, "safe_send", send)
