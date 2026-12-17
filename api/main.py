@@ -16,7 +16,7 @@ from api.routers import (
     leaderboard, currency, broadcast,
 )
 from api.routers import admin_stream
-from api.deps import client_ip
+from api.deps import _verify_telegram_data, client_ip
 from config.settings import settings
 from core.security import ids as IDS
 from db.base import engine
@@ -192,8 +192,15 @@ async def security_middleware(request: Request, call_next):
         logger.error("Unhandled exception in %s: %s", path, exc, exc_info=True)
         return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
-    # 6. Детектор 404-сканирования
-    if response.status_code == 404 and path.startswith("/api/"):
+    # 6. Детектор 404-сканирования: считаем только неизвестные адреса от запросов без подписи
+    #    Telegram. 404 существующего маршрута (запись не найдена) и запросы Mini App с подписью
+    #    (в том числе имя с «/», которое не совпадает ни с одним маршрутом) — обычная работа.
+    if (
+        response.status_code == 404
+        and path.startswith("/api/")
+        and request.scope.get("route") is None
+        and _verify_telegram_data(request.headers.get("X-Telegram-Init-Data", "")) is None
+    ):
         IDS.record_scan_hit(ip, path)
 
     # 7. Security headers
