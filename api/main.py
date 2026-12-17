@@ -131,6 +131,8 @@ _RATE_LIMITS: dict[str, tuple[int, int]] = {
     "/api/reports": (5, 60),
     "default":      (120, 60),  # 120 req / 60 сек — достаточно для mini app
 }
+_RATE_WINDOW_SEC = max(window for _, window in _RATE_LIMITS.values())
+_next_rate_sweep = 0.0
 
 
 def _get_limit(path: str) -> tuple[int, int]:
@@ -141,17 +143,23 @@ def _get_limit(path: str) -> tuple[int, int]:
 
 
 def _is_rate_limited(ip: str, path: str) -> bool:
+    global _next_rate_sweep
     # Webhook никогда не лимитируем — Telegram шлёт пачками
     if path.startswith("/webhook"):
         return False
     limit, window = _get_limit(path)
     now = time.time()
+    if now >= _next_rate_sweep:  # раз в окно удаляем записи старше окна
+        _next_rate_sweep = now + _RATE_WINDOW_SEC
+        IDS.forget_stale(_rate_store, now, _RATE_WINDOW_SEC)
     key = f"{ip}:{path[:30]}"
-    _rate_store[key] = [t for t in _rate_store[key] if now - t < window]
-    if len(_rate_store[key]) >= limit:
-        return True
-    _rate_store[key].append(now)
-    return False
+    hits = [t for t in _rate_store.pop(key, ()) if now - t < window]
+    limited = len(hits) >= limit
+    if not limited:
+        hits.append(now)
+    _rate_store[key] = hits  # в конец словаря: давние адреса — в начале
+    IDS.forget_oldest(_rate_store)
+    return limited
 
 
 @app.middleware("http")

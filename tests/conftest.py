@@ -49,6 +49,8 @@ def clean_state():
     def clean():
         for store in (IDS._auth_failures, IDS._blocked_ips, IDS._scan_hits, api_main._rate_store):
             store.clear()
+        IDS._next_sweep = 0.0
+        api_main._next_rate_sweep = 0.0
         api_main.app.dependency_overrides.clear()
 
     clean()
