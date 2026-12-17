@@ -29,85 +29,89 @@ from db.models import (  # noqa: F401
 logger = logging.getLogger(__name__)
 
 
+# Команды, которые старт API выполняет после create_all: так v0.9.0 менял схему без миграций.
+# По ним же тесты строят базу формы v0.9.0 (tests/conftest.py).
+START_SQL = (
+    "ALTER TABLE transactions   ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE transactions   ADD COLUMN IF NOT EXISTS person_name VARCHAR(200)",
+    "ALTER TABLE debts          ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE goals          ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE deposits       ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE saved_payments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE budgets        ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE chat_messages  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE bot_messages   ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS lang VARCHAR(5) NOT NULL DEFAULT 'ru'",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS pulse_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS daily_report_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS onboarding_done BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS features_version INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS is_registered BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS is_bot_blocked BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE users          ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP",
+    # Все пользователи у кого есть телефон — уже зарегистрированы
+    "UPDATE users SET is_registered = TRUE WHERE phone IS NOT NULL AND phone != ''",
+    # Таблица сессий мини-аппа
+    """CREATE TABLE IF NOT EXISTS user_sessions (
+        id SERIAL PRIMARY KEY,
+        user_id BIGINT NOT NULL,
+        started_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        last_ping_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        ended_at TIMESTAMP,
+        duration_sec INTEGER,
+        entry_page VARCHAR(50)
+    )""",
+    # Таблицы рассылок
+    """CREATE TABLE IF NOT EXISTS broadcasts (
+        id SERIAL PRIMARY KEY,
+        title VARCHAR(200) NOT NULL,
+        text TEXT NOT NULL,
+        photo_url VARCHAR(500),
+        target VARCHAR(20) NOT NULL DEFAULT 'all',
+        status VARCHAR(20) NOT NULL DEFAULT 'draft',
+        created_at TIMESTAMP,
+        started_at TIMESTAMP,
+        finished_at TIMESTAMP,
+        created_by VARCHAR(100),
+        total INTEGER NOT NULL DEFAULT 0,
+        sent INTEGER NOT NULL DEFAULT 0,
+        failed INTEGER NOT NULL DEFAULT 0
+    )""",
+    """CREATE TABLE IF NOT EXISTS broadcast_logs (
+        id SERIAL PRIMARY KEY,
+        broadcast_id INTEGER REFERENCES broadcasts(id),
+        user_id BIGINT NOT NULL,
+        status VARCHAR(20) NOT NULL,
+        error VARCHAR(300),
+        sent_at TIMESTAMP
+    )""",
+    "CREATE INDEX IF NOT EXISTS ix_broadcast_logs_broadcast_id ON broadcast_logs(broadcast_id)",
+    "CREATE INDEX IF NOT EXISTS ix_broadcast_logs_user_id ON broadcast_logs(user_id)",
+    # Меняем photo_url с VARCHAR(500) на TEXT если ещё не изменено
+    "ALTER TABLE broadcasts ALTER COLUMN photo_url TYPE TEXT",
+    # UZ контент
+    "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS text_uz TEXT",
+    "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS photo_url_uz TEXT",
+    # Узбекский контент и кнопка (новые поля)
+    "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS text_uz TEXT",
+    "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS photo_url_uz TEXT",
+    "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS add_open_button BOOLEAN NOT NULL DEFAULT TRUE",
+    # Таблица кэша курсов валют — данные хранятся бессрочно
+    """CREATE TABLE IF NOT EXISTS currency_cache (
+        key      VARCHAR(50) PRIMARY KEY,
+        value    TEXT        NOT NULL,
+        saved_at DOUBLE PRECISION NOT NULL DEFAULT 0
+    )""",
+)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         from db.base import Base
         await conn.run_sync(Base.metadata.create_all)
-        migration_sqls = [
-            "ALTER TABLE transactions   ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE transactions   ADD COLUMN IF NOT EXISTS person_name VARCHAR(200)",
-            "ALTER TABLE debts          ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE goals          ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE deposits       ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE saved_payments ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE budgets        ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE chat_messages  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE bot_messages   ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS lang VARCHAR(5) NOT NULL DEFAULT 'ru'",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS pulse_enabled BOOLEAN NOT NULL DEFAULT FALSE",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS daily_report_enabled BOOLEAN NOT NULL DEFAULT FALSE",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS onboarding_done BOOLEAN NOT NULL DEFAULT FALSE",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS features_version INTEGER NOT NULL DEFAULT 0",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS is_registered BOOLEAN NOT NULL DEFAULT FALSE",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS is_bot_blocked BOOLEAN NOT NULL DEFAULT FALSE",
-            "ALTER TABLE users          ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP",
-            # Все пользователи у кого есть телефон — уже зарегистрированы
-            "UPDATE users SET is_registered = TRUE WHERE phone IS NOT NULL AND phone != ''",
-            # Таблица сессий мини-аппа
-            """CREATE TABLE IF NOT EXISTS user_sessions (
-                id SERIAL PRIMARY KEY,
-                user_id BIGINT NOT NULL,
-                started_at TIMESTAMP NOT NULL DEFAULT NOW(),
-                last_ping_at TIMESTAMP NOT NULL DEFAULT NOW(),
-                ended_at TIMESTAMP,
-                duration_sec INTEGER,
-                entry_page VARCHAR(50)
-            )""",
-            # Таблицы рассылок
-            """CREATE TABLE IF NOT EXISTS broadcasts (
-                id SERIAL PRIMARY KEY,
-                title VARCHAR(200) NOT NULL,
-                text TEXT NOT NULL,
-                photo_url VARCHAR(500),
-                target VARCHAR(20) NOT NULL DEFAULT 'all',
-                status VARCHAR(20) NOT NULL DEFAULT 'draft',
-                created_at TIMESTAMP,
-                started_at TIMESTAMP,
-                finished_at TIMESTAMP,
-                created_by VARCHAR(100),
-                total INTEGER NOT NULL DEFAULT 0,
-                sent INTEGER NOT NULL DEFAULT 0,
-                failed INTEGER NOT NULL DEFAULT 0
-            )""",
-            """CREATE TABLE IF NOT EXISTS broadcast_logs (
-                id SERIAL PRIMARY KEY,
-                broadcast_id INTEGER REFERENCES broadcasts(id),
-                user_id BIGINT NOT NULL,
-                status VARCHAR(20) NOT NULL,
-                error VARCHAR(300),
-                sent_at TIMESTAMP
-            )""",
-            "CREATE INDEX IF NOT EXISTS ix_broadcast_logs_broadcast_id ON broadcast_logs(broadcast_id)",
-            "CREATE INDEX IF NOT EXISTS ix_broadcast_logs_user_id ON broadcast_logs(user_id)",
-            # Меняем photo_url с VARCHAR(500) на TEXT если ещё не изменено
-            "ALTER TABLE broadcasts ALTER COLUMN photo_url TYPE TEXT",
-            # UZ контент
-            "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS text_uz TEXT",
-            "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS photo_url_uz TEXT",
-            # Узбекский контент и кнопка (новые поля)
-            "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS text_uz TEXT",
-            "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS photo_url_uz TEXT",
-            "ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS add_open_button BOOLEAN NOT NULL DEFAULT TRUE",
-            # Таблица кэша курсов валют — данные хранятся бессрочно
-            """CREATE TABLE IF NOT EXISTS currency_cache (
-                key      VARCHAR(50) PRIMARY KEY,
-                value    TEXT        NOT NULL,
-                saved_at DOUBLE PRECISION NOT NULL DEFAULT 0
-            )""",
-        ]
         from sqlalchemy import text
-        for sql in migration_sqls:
+        for sql in START_SQL:
             await conn.execute(text(sql))
     yield
     await engine.dispose()
