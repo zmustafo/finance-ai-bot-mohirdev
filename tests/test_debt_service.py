@@ -598,11 +598,16 @@ async def test_someone_elses_debt_or_operation_is_not_found_and_nothing_changes(
     assert await database(fresh_engine) == before
 
 
+CLOSE = {  # «Закрыть» оба варианта вопроса 24: весь остаток человека или один долг по номеру
+    "человек": lambda sessions, debt: close_person(sessions),
+    "долг": lambda sessions, debt: close_debt(sessions, debt.id),
+}
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("model, write", [(Transaction, "before_insert"), (DebtLink, "before_insert"),
                                           (Debt, "before_update")], ids=["операция", "связь", "долг"])
-@pytest.mark.parametrize("close", [lambda sessions, debt: close_person(sessions),
-                                   lambda sessions, debt: close_debt(sessions, debt.id)], ids=["человек", "долг"])
+@pytest.mark.parametrize("close", CLOSE.values(), ids=CLOSE.keys())
 async def test_failure_during_close_rolls_back_everything(sessions, fresh_engine, close, model, write):
     """Защищает: сбой на любой записи «Закрыть» — операции, связи или изменения долга — откатывает всё действие."""
     debt = await issue(sessions)
@@ -639,13 +644,14 @@ async def while_held(engine, first, second) -> asyncio.Task:
 
 
 @pytest.mark.anyio
-async def test_close_waits_for_repayment_in_progress_and_closes_only_the_rest(sessions, fresh_engine):
-    """Защищает: «Закрыть» и возврат одному человеку в одно время — «Закрыть» ждёт, пока возврат держит долг
-    (SELECT … FOR UPDATE), и закрывает только оставшееся: долг не гасится дважды."""
+@pytest.mark.parametrize("close", CLOSE.values(), ids=CLOSE.keys())
+async def test_close_waits_for_repayment_in_progress_and_closes_only_the_rest(sessions, fresh_engine, close):
+    """Защищает: «Закрыть» — весь остаток человека или один долг по номеру — и возврат в одно время: «Закрыть»
+    ждёт, пока возврат держит долг (SELECT … FOR UPDATE), и закрывает только оставшееся: долг не гасится дважды."""
     debt = await issue(sessions, amount=Decimal("100000"))
 
     closing = await while_held(fresh_engine, lambda held: repay(held, amount=Decimal("30000")),
-                               lambda: close_person(sessions))
+                               lambda: close(sessions, debt))
     operation = await closing
 
     assert await links_of(fresh_engine, operation) == [(debt.id, "repayment", Decimal("70000.00"))]
