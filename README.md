@@ -1,155 +1,132 @@
-# AI davrida birinchi ishga: end-to-end loyiha shabloni
+<h1 align="center">Finance AI Bot</h1>
 
-> Mohirdev · Junior intensiv · 2026-yil 13-dekabr
+<p align="center">
+  Telegram-бот для учёта личных финансов: траты, доходы и долги — текстом или голосом, на русском или узбекском.<br>
+  <sub>Версия 0.9.0 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
+</p>
 
-Bu repo — sizning **birinchi to'liq (end-to-end) portfolio loyihangiz** uchun tayyor ish joyi.
-Uni fork qilasiz, o'zingiz yoqtirgan AI vosita bilan ochasiz (Claude Code, Codex,
-Antigravity yoki Gemini CLI) va loyihani brainstormdan deploygacha olib borasiz.
-
-AI bu yerda shunchaki kod yozmaydi. U **mentor** sifatida ishlaydi:
-
-| Nima qiladi | Qayerda ko'rinadi |
-|---|---|
-| 📝 Har bir promptingizni saqlaydi | `ai-log/raw/` (avtomatik) va `ai-log/sessions/` |
-| ⭐ Promptlaringizni 1–5 ballga baholaydi va yaxshiroq variantini ko'rsatadi | `ai-log/sessions/` |
-| 🧠 O'zi qilgan texnik qarorlarni tushuntiradi va siz o'rgangan narsalarni yozib boradi | `ai-log/LEARNING.md` |
-| ❓ Vaqti-vaqti bilan bilimingizni tekshiradi | `savol` buyrug'i |
-| ⏳ AI taxmin qilgan va sizni yoki buyurtmachini kutayotgan qarorlarni kuzatadi | `docs/OPEN_QUESTIONS.md` |
-| 💰 Har sessiya vaqti, tokenlari va narxini yozadi | `ai-log/COSTS.md` |
-| 📚 Loyihani to'g'ri hujjatlashtiradi: versiyalar, changelog, qarorlar | `docs/`, `VERSION`, `CHANGELOG.md`, `TODOS.md` |
-| 🧭 Loyihani fazalar bo'yicha olib boradi va oldinga sakrashga yo'l qo'ymaydi | `TODOS.md` (`## Now`, `## Phases`) |
-| 🔒 Kodga API kalit yoki parol yozilishini to'xtatadi | `scripts/security_check.py` hook |
-
-## Nega bunday?
-
-AI davrida "men React bilaman" yetarli emas. Ish beruvchi ko'rmoqchi:
-
-1. **Loyihani boshidan oxirigacha olib bora olasizmi?** Muammoni tushunish → reja → qurish → deploy.
-2. **Hammasi hujjatlashtirilganmi?** README, PRD, qarorlar, changelog, versiyalar.
-3. **AI ni to'g'ri ishlata olasizmi?** "Menga shuni qurib ber" (vibe coding) emas, balki aniq, kontekstli promptlar.
-4. **Nimani o'rgandingiz?** AI sizga backend, database, deploy qilib berganda, siz uni tushundingizmi?
-
-Bu shablon aynan shularni isbotlaydigan izlarni (prompts, qarorlar, learning log) avtomatik qoldiradi.
+<p align="center"><a href="#пилот-долги"><b>Пилот «Долги»</b></a> · <a href="#часть-2-для-инженеров">Для инженеров</a> · <a href="docs/PRD.md">PRD</a></p>
 
 ---
 
-## Boshlash (10 daqiqa)
+**Оглавление**
 
-### 1. Fork qiling
-Yuqoridagi **Use this template** → **Create a new repository** tugmasini bosing (yoki **Fork**).
-Repo nomini loyihangizga moslang, masalan `mall-portal`. **Public** qiling, ish beruvchilar ko'rishi uchun.
+- [Часть 1: продукт](#часть-1-продукт)
+  - [Деньги и долги без таблиц](#деньги-и-долги-без-таблиц)
+  - [Что умеет бот](#что-умеет-бот)
+  - [Пилот «Долги»](#пилот-долги)
+- [Часть 2: для инженеров](#часть-2-для-инженеров)
+  - [Как устроено](#как-устроено)
+  - [Запуск на своём компьютере](#запуск-на-своём-компьютере)
+  - [Тесты](#тесты)
+  - [Деплой](#деплой)
+  - [Документы](#документы)
+- [Лицензия](#лицензия)
 
-### 2. Kompyuteringizga oling
+---
+
+# Часть 1: продукт
+
+## Деньги и долги без таблиц
+
+Учёт денег часто бросают: записывать каждую трату в таблицу долго. Долги между знакомыми — кто кому сколько должен и когда вернёт — держат в голове или в заметках.
+
+Finance AI Bot принимает трату, доход или долг обычным сообщением — текстом или голосом. ИИ разбирает сообщение, ставит категорию и показывает карточку. В базу запись попадает только после «✅ Записать». В Mini App внутри Telegram — главная с балансом месяца, операции, долги, кредиты и ИИ-чат.
+
+## Что умеет бот
+
+Скриншотов приложения пока нет: их снимут на вымышленных данных в этапе 4 пилота ([docs/STAGES.md](docs/STAGES.md)).
+
+<details>
+<summary><b>Возможности версии 0.9.0 — где они в коде</b></summary>
+
+| Что | Где в коде |
+|---|---|
+| Трата, доход или долг текстом и голосом на русском или узбекском; карточка «✅ Записать / ✏️ Изменить / ❌ Отмена» | `core/ai/parser.py`, `bot/handlers/voice.py`, `bot/keyboards/confirm.py` |
+| Чек по фото: ИИ читает его в тот же формат, что и текст | `core/ai/vision.py` |
+| Mini App: главная (баланс месяца, доходы и расходы, статистика за 6 месяцев, долги, кредиты), мониторинг операций, долги, кредиты, ИИ-чат; ещё вклады, цели, бюджеты, сохранённые платежи, настройки | `mini_app/src/pages/` |
+| Отчёты в Excel: операции, долги по человеку, кредиты | `api/routers/reports.py`, `core/excel/generator.py` |
+| ИИ-сводка в 09:00 и наглядный отчёт в 22:00 по Ташкенту; отчёт дня в 22:00 — у тех, кто его включил | `bot/schedulers/daily_pulse.py`, `bot/schedulers/daily_report.py` |
+| Предупреждение, когда расход по категории дошёл до 80 % бюджета | `bot/schedulers/budget_alerts.py` |
+| Напоминание о сохранённом платеже за 1–3 дня до срока | `bot/schedulers/payment_reminders.py` |
+| Админ-панель владельца: без пароля выключена, свой адрес, доступ по списку IP | `api/routers/admin.py`, `admin/` |
+| Тексты сообщений бота и ИИ-чата хранятся в базе зашифрованными | `core/security/field_cipher.py` |
+
+</details>
+
+## Пилот «Долги»
+
+Сейчас идёт пилот: раздел «Долги» переделывается так, чтобы у долга была одна правда. Долг, записанный в боте, голосом или в Mini App, должен быть виден везде с одним итогом по каждой валюте.
+
+- **Цель** — на тестовых сценариях ошибок 0 из 5 вместо 4 из 5, новый долг в Mini App — за 6 шагов вместо 9 ([docs/PRD.md](docs/PRD.md), раздел 2).
+- **План** — 4 этапа, версии 0.10.0–0.13.0 ([docs/STAGES.md](docs/STAGES.md)).
+- **Прототип экрана** — [docs/design/dolgi-prototype.html](docs/design/dolgi-prototype.html), описание — [docs/design/README.md](docs/design/README.md). Это кликабельный прототип на вымышленных данных, а не экран приложения: скачайте файл и откройте его в браузере.
+
+---
+
+# Часть 2: для инженеров
+
+## Как устроено
+
+- **Бот** (`bot/`): aiogram 3.15 — сообщения, голос, карточки подтверждения, планировщики.
+- **API** (`api/`): FastAPI 0.115 — данные для Mini App, вход по подписи Telegram initData (`api/deps.py`); раздаёт собранный Mini App.
+- **Mini App** (`mini_app/`): React 19, Vite 8, Tailwind 4; тексты на русском и узбекском (`mini_app/src/i18n.ts`).
+- **ИИ** (`core/ai/`): Claude Haiku 4.5 — разбор текста и фото, ИИ-чат, сводки; голос в текст — Yandex SpeechKit.
+- **База** (`db/`): PostgreSQL 16, SQLAlchemy 2.0 и asyncpg.
+- **Запуск** (`main.py`): бот и API работают в одном процессе.
+
+Схемы компонентов, данных и потоков — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Запуск на своём компьютере
+
+Нужны: токен бота от @BotFather, ключи Claude API и Yandex SpeechKit. Значения вписываются в `.env` по комментариям в `.env.example`. `.env` в git не попадает.
+
+<details>
+<summary><b>Через Docker Compose — база и приложение</b></summary>
+
 ```bash
-git clone https://github.com/<sizning-username>/<repo-nomi>.git
-cd <repo-nomi>
+git clone <адрес этого репозитория>
+cd finance-ai-bot-mohirdev
+cp .env.example .env    # заполните значения по комментариям
+# в DATABASE_URL замените localhost на postgres — приложение работает внутри compose
+docker compose up --build
 ```
 
-### 3. AI vositangizni shu papkada oching
+</details>
 
-| Vosita | Qanday ochiladi | Qoidalarni qayerdan o'qiydi | Promptlar avtomatik saqlanadimi? |
-|---|---|---|---|
-| **Claude Code** | `claude` | `CLAUDE.md` → `AGENTS.md` | ✅ `.claude/settings.json` hook |
-| **Codex** | `codex` | `AGENTS.md` | ✅ `.codex/hooks.json` (birinchi marta `/hooks` orqali tasdiqlang) |
-| **Gemini CLI** | `gemini` | `GEMINI.md` → `AGENTS.md` | ✅ `.gemini/settings.json` (birinchi marta ruxsat so'raydi) |
-| **Antigravity** | Papkani oching | `AGENTS.md` | ⚠️ Hook yo'q: AI jurnalga o'zi yozadi (`ai-log/sessions/`) |
+<details>
+<summary><b>Без Docker для приложения — Python и Node на своей машине</b></summary>
 
-Qo'shimcha hooklar: `security_check.py` kodga API kalit yozilishini bloklaydi (Claude Code, Gemini CLI), `docs_check.py` har `git commit` dan keyin hujjatlar formatini tekshiradi (Claude Code, Codex, Gemini CLI). Qo'lda: `python3 scripts/docs_check.py`.
+Нужны Python 3.12, как в `Dockerfile`, и Node.js 20.19+ или 22.12+ — этого требует Vite 8.
 
-> Hook ishlashi uchun kompyuteringizda **Python 3** bo'lishi kerak (`python3 --version`).
-> Vosita "bu loyihaga ishonasizmi / trust" deb so'rasa, **ha** deng: aks holda qoidalar va hooklar ishlamaydi.
-
-### 4. Birinchi xabar
-AI ga shunday yozing (o'zbekcha yozishingiz mumkin):
-
-```text
-Salom! Men shu shablon bilan yangi loyiha boshlayapman. AGENTS.md ni o'qi,
-TODOS.md ni ko'r va Faza 1 (brainstorm) ni boshlaymiz.
-Loyiha: projects/mall-portal (savdo markazi uchun onlayn portal).
+```bash
+cp .env.example .env    # заполните значения по комментариям
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cd mini_app && npm ci && npm run build && cd ..
+docker compose up -d postgres      # или своя PostgreSQL 16 — адрес в DATABASE_URL
+python main.py
 ```
 
-Tekshirish: bir-ikki xabardan keyin `ai-log/raw/` va `ai-log/sessions/` da bugungi sana bilan fayl paydo bo'lishi kerak.
+Пустой `WEBHOOK_URL` — бот получает сообщения через polling, API — на порту `APP_PORT` (8000). `DEBUG=false` не меняйте: при `true` сервер принимает запросы без подписи Telegram (`.env.example`).
 
----
+</details>
 
-## Ish jarayoni: 6 faza
+## Тесты
 
-```mermaid
-flowchart LR
-  A[1. Brainstorm<br/>ovozli suhbat, savollar] --> R[2. Research<br/>o'xshash loyihalar, vositalar, stack]
-  R --> B[3. Rejalashtirish<br/>stack, arxitektura, bosqichlar]
-  B --> C[4. Qurish<br/>bosqichma-bosqich, coding agent bilan]
-  C --> D[5. Deploy<br/>jonli havola]
-  D --> E[6. Xulosa<br/>portfolio: nimani o'rgandim]
-```
+В версии 0.9.0 тестов нет. Они появятся в этапе 1 пилота: pytest на PostgreSQL 16 ([docs/STAGES.md](docs/STAGES.md)).
 
-| Faza | Siz nima qilasiz | Natija | Qo'llanma |
-|---|---|---|---|
-| 1. Brainstorm | AI bilan oddiy tilda, imkon bo'lsa ovozli rejimda gaplashasiz; buyurtmachi materiallarini berasiz | `docs/PRD.md` (1-versiya), `docs/OPEN_QUESTIONS.md` | [guide/01-brainstorm.md](guide/01-brainstorm.md) |
-| 2. Research | AI bilan o'xshash loyihalarni, vositalarni, modellarni, stackni o'rganasiz: taklif faqat tadqiqotdan keyin | `docs/RESEARCH.md` (manbalar bilan) | [guide/02-research.md](guide/02-research.md) |
-| 3. Rejalashtirish | Texnik tomonini muhokama qilasiz: kim ishlatadi, stack, database | Batafsil PRD, `ARCHITECTURE.md`, `STAGES.md`, `decisions.md`, loyiha README | [guide/03-planning.md](guide/03-planning.md) |
-| 4. Qurish | Coding agent bilan bosqichma-bosqich quriladi; har qarorni so'raysiz: "nega?" | Kod, testlar, CHANGELOG, versiya teglari | [guide/04-build.md](guide/04-build.md) |
-| 5. Deploy | Loyihani internetga chiqarasiz | Jonli havola, `docs/DEPLOY.md` | [guide/05-ship.md](guide/05-ship.md) |
-| 6. Xulosa | Nimani o'rganganingizni o'z so'zlaringiz bilan yozasiz | `PORTFOLIO.md` | [guide/06-portfolio.md](guide/06-portfolio.md) |
+## Деплой
 
-Yaxshi prompt yozish bo'yicha: [guide/PROMPTING.md](guide/PROMPTING.md).
+[docs/DEPLOY.md](docs/DEPLOY.md) — инструкция деплоя на Railway из базы v0.9.0; шагов отката в ней пока нет. На интенсиве бот на сервер не выводим ([решение](docs/decisions.md#2026-12-17--бота-на-сервер-на-интенсиве-не-выводим)).
 
-GitHub ni bilmasangiz, shundan boshlang: [guide/GITHUB.md](guide/GITHUB.md) (akkaunt, asosiy so'zlar, kichik commitlar).
+## Документы
 
-Loyihangizni bitta sahifada kuzatish: [guide/TRACKER.md](guide/TRACKER.md) (versiyalar, vazifalar, kutilayotgan qarorlar, xarajatlar).
+[PRD](docs/PRD.md) · [Архитектура](docs/ARCHITECTURE.md) · [Этапы](docs/STAGES.md) · [Решения](docs/decisions.md) · [Открытые вопросы](docs/OPEN_QUESTIONS.md) · [Исследование](docs/RESEARCH.md) · [Прототип «Долгов»](docs/design/README.md) · [Изменения](CHANGELOG.md)
 
-Koddan tashqari: AI davrida ishga kirish uchun yana nimalar kerak — [guide/BEYOND-CODE.md](guide/BEYOND-CODE.md).
+## Лицензия
 
-## Mentor buyruqlari
+Код — под [GNU AGPL-3.0](LICENSE).
 
-Istalgan vositada shu so'zni alohida xabar qilib yozing (Claude Code va Gemini CLI da `/baho` kabi slash buyruq ham bor):
-
-| Buyruq | Nima qiladi |
-|---|---|
-| `holat` | Loyiha qayerda turibdi: faza, bosqich, ochiq vazifalar |
-| `baho` | Bugungi promptlaringizni baholaydi: o'rtacha ball, 3 ta zaif tomon, qayta yozilgan misollar |
-| `tushuntir` | Oxirgi o'zgarishni qadamma-qadam tushuntiradi va bitta savol beradi |
-| `savol` | O'rganganlaringiz bo'yicha kichik test |
-| `keyingi` | Keyingi aniq qadamni taklif qiladi |
-| `saqla` | `TODOS.md` va `CHANGELOG.md` ni yangilaydi, hujjatlarni tekshiradi, commit xabarini taklif qiladi |
-| `osish` | `ai-log/PROGRESS.md`: promptlaringiz qanchalik yaxshilangani |
-| `portfolio` | `PORTFOLIO.md` ni to'ldirish uchun intervyu |
-
-## Fayllar xaritasi
-
-```text
-AGENTS.md              ← AI uchun barcha qoidalar (bitta manba)
-CLAUDE.md, GEMINI.md   ← AGENTS.md ga yo'naltiradi
-TODOS.md               ← hozir qayerdamiz (## Now), vazifalar, fazalar
-VERSION, CHANGELOG.md  ← versiyalar va o'zgarishlar
-PORTFOLIO.md           ← oxirida siz yozasiz
-docs/
-  PRD.md, OPEN_QUESTIONS.md (siz yoki buyurtmachi hal qiladigan savollar), RESEARCH.md, ARCHITECTURE.md, STAGES.md, DEPLOY.md
-  brainstorm/          ← brainstorm suhbatlari xulosalari
-  decisions.md         ← har bir muhim qaror: nega, nima rad etildi, qachon qayta ko'rish
-  lessons.md           ← xatolar va ulardan chiqarilgan qoidalar
-  README_TEMPLATE.md   ← loyiha README si shu tuzilmada yoziladi
-ai-log/
-  raw/                 ← promptlaringiz (avtomatik, tahrirlamang)
-  sessions/            ← AI baholari va fikr-mulohazalari
-  LEARNING.md          ← nimani o'rgandingiz
-  COSTS.md             ← vaqt, tokenlar, pul: loyiha qanchaga tushdi
-  PROGRESS.md          ← o'sish statistikasi
-projects/              ← loyiha g'oyalari va asosiy topshiriq
-guide/                 ← har faza uchun qo'llanma
-scripts/               ← hooklar: prompt logger, xavfsizlik, hujjat tekshiruvi, statistika
-```
-
-## Topshiriq va topshirish
-
-Asosiy topshiriq: **[projects/mall-portal](projects/mall-portal/README.md)** — real buyurtmachi bilan bo'lgan suhbat asosida savdo markazi uchun onlayn portal.
-Hamma bir xil loyihani qiladi, lekin har kimning yechimi, dizayni va qarashi o'zgacha bo'ladi.
-
-**1–2 hafta ichida** natijani yuboring: [SUBMISSION.md](SUBMISSION.md).
-Eng yaxshi ishlar mualliflari Mohirdev jamoasiga taklif qilinishi mumkin.
-
-Keyin to'xtamang: [projects/SUGGESTED_PROJECTS.md](projects/SUGGESTED_PROJECTS.md) dan yana 3–4 ta loyiha tanlang. Har biri bilimingizdagi **boshqa** bo'shliqni to'ldirsin.
-
----
-
-<sub>Shablonni o'zgartirmoqchi bo'lsangiz, qoidalarni faqat `AGENTS.md` da tahrirlang.</sub>
+<sub>Сделано по шаблону Mohirdev end-to-end, см. [guide/README.md](guide/README.md).</sub>
