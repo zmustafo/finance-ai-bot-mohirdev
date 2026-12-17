@@ -22,6 +22,7 @@ DIRECTIONS: tuple[str, ...] = get_args(Direction)
 MAX_NAME_LENGTH = 200  # debts.person_name — String(200)
 _AMOUNT_LIMIT = Decimal(10) ** 13  # Numeric(15, 2): до 13 цифр до точки
 _CENT = Decimal("0.01")
+_OPEN = (DebtStatus.ACTIVE.value, DebtStatus.PARTIAL.value)  # открытые долги — с остатком
 
 # Тип, источник и категория операции — как у Mini App (_ACTION_MAP в api/routers/debts.py)
 _OPERATIONS = {
@@ -126,7 +127,7 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
             select(Debt)
             .where(Debt.user_id == user_id, Debt.direction == direction, Debt.person_name == person_name,
                    Debt.currency == currency, Debt.is_active.is_(True),
-                   Debt.status.in_((DebtStatus.ACTIVE.value, DebtStatus.PARTIAL.value)))
+                   Debt.status.in_(_OPEN))
             .order_by(Debt.created_at, Debt.id)
             .with_for_update()
             .execution_options(populate_existing=True))).all()
@@ -156,3 +157,16 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
         await session.rollback()
         raise
     return operation
+
+
+async def debt_totals(session: AsyncSession, *, user_id: int,
+                      person_name: Optional[str] = None) -> dict[tuple[str, str], Decimal]:
+    """Остатки открытых долгов по направлению и валюте: сумма amount − paid_amount долгов с is_active и статусом
+    active или partial (F1, F5). Валюты не складываются, встречные долги не зачитываются (вопрос 17), старый код
+    валюты не из списка — своей строкой. С person_name — остатки одного человека."""
+    query = (select(Debt.direction, Debt.currency, func.sum(Debt.amount - Debt.paid_amount))
+             .where(Debt.user_id == user_id, Debt.is_active.is_(True), Debt.status.in_(_OPEN))
+             .group_by(Debt.direction, Debt.currency))
+    if person_name is not None:
+        query = query.where(Debt.person_name == person_name)
+    return {(direction, currency): total for direction, currency, total in (await session.execute(query)).tuples()}

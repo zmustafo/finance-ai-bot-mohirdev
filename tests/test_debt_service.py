@@ -5,11 +5,12 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import event, text
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.routers.debts import _ACTION_MAP
 from core.services import debts as service
 from db.models import Debt, DebtLink, Transaction
+from db.repositories.debt_repo import DebtRepository
 
 USER = 700000001  # вымышленный Telegram id
 
@@ -47,18 +48,22 @@ async def database(engine) -> dict[str, list]:
                 for table in ("debts", "transactions", "debt_links")}
 
 
+REPAID = """COALESCE(SUM(l.amount) FILTER (WHERE l.role = 'legacy' OR (l.role = 'repayment' AND t.is_active)), 0)"""
+
+
 async def assert_one_truth(engine) -> None:
-    """Правило «одной правды» для всех долгов и операций базы (docs/ARCHITECTURE.md, раздел 3)."""
-    debts = await fetch(engine, """
-        SELECT d.id, d.amount, d.paid_amount, d.status,
-               COALESCE(SUM(l.amount) FILTER (WHERE l.role = 'legacy'
-                                              OR (l.role = 'repayment' AND t.is_active)), 0),
+    """Правило «одной правды» для всех долгов и операций базы (docs/ARCHITECTURE.md, раздел 3) и итоги сервиса:
+    по пользователю и по человеку — сумма остатков открытых долгов по направлению и валюте."""
+    debts = await fetch(engine, f"""
+        SELECT d.id, d.amount, d.paid_amount, d.status, count(l.id), {REPAID},
                COALESCE(SUM(l.amount) FILTER (WHERE l.role = 'issue'), 0)
           FROM debts d
           LEFT JOIN debt_links l ON l.debt_id = d.id
           LEFT JOIN transactions t ON t.id = l.transaction_id
          GROUP BY d.id""")
-    for debt_id, amount, paid_amount, status, repaid, issued in debts:
+    for debt_id, amount, paid_amount, status, links, repaid, issued in debts:
+        if (amount, status, links) == (0, "closed", 0):
+            continue  # запись человека без долга (вид 4, create_person в api/routers/debts.py) — не долг
         assert paid_amount == repaid, f"долг {debt_id}: paid_amount не равен сумме связей возвратов"
         assert issued == amount, f"долг {debt_id}: связь issue не на всю сумму"
         expected = "active" if repaid == 0 else "closed" if repaid == amount else "partial"
@@ -68,6 +73,45 @@ async def assert_one_truth(engine) -> None:
           JOIN debt_links l ON l.transaction_id = t.id GROUP BY t.id""")
     for tx_id, amount, linked in operations:
         assert linked == amount, f"операция {tx_id}: сумма связей {linked}, а операции — {amount}"
+
+    expected: dict = {}  # остатки по связям, независимо от сервиса
+    for user_id, person_name, direction, currency, remainder in await fetch(engine, f"""
+            SELECT d.user_id, d.person_name, d.direction, d.currency, d.amount - {REPAID}
+              FROM debts d
+              LEFT JOIN debt_links l ON l.debt_id = d.id
+              LEFT JOIN transactions t ON t.id = l.transaction_id
+             WHERE d.is_active AND d.status IN ('active', 'partial')
+             GROUP BY d.id"""):
+        for key in ((user_id, None), (user_id, person_name)):
+            totals = expected.setdefault(key, {})
+            totals[direction, currency] = totals.get((direction, currency), 0) + remainder
+    keys = {key for user_id, person_name in await fetch(engine, "SELECT user_id, person_name FROM debts")
+            for key in ((user_id, None), (user_id, person_name))}
+    async with AsyncSession(engine) as session:
+        for user_id, person_name in keys:
+            totals = await service.debt_totals(session, user_id=user_id, person_name=person_name)
+            assert totals == expected.get((user_id, person_name), {}), f"итоги {user_id}, {person_name}: {totals}"
+
+
+async def add_person(sessions, person_name: str, user_id: int = USER) -> Debt:
+    """Запись человека без долга — так её пишет create_person в api/routers/debts.py (вид 4)."""
+    async with sessions() as session:
+        return await DebtRepository(session).create(user_id=user_id, direction="they_owe", person_name=person_name,
+                                                    amount=0, currency="UZS", status="closed")
+
+
+async def add_old_debt(sessions, currency: str, amount: Decimal) -> Debt:
+    """Старый долг Сардора: строка debts, операция выдачи и связь issue на всю сумму — как их оставит перенос."""
+    async with sessions() as session:
+        debt = Debt(user_id=USER, direction="they_owe", person_name="Сардор", amount=amount, paid_amount=0,
+                    currency=currency, status="active")
+        operation = Transaction(user_id=USER, type="expense", amount=amount, currency=currency,
+                                category="Долг выдан", source="debt_given", person_name="Сардор")
+        session.add_all([debt, operation])
+        await session.flush()
+        session.add(DebtLink(debt_id=debt.id, transaction_id=operation.id, role="issue", amount=amount))
+        await session.commit()
+        return debt
 
 
 @pytest.mark.anyio
@@ -330,4 +374,35 @@ async def test_repayment_waits_for_debt_lock_and_counts_remainder_after_it(sessi
             await waiting
 
     assert await fetch(fresh_engine, "SELECT count(*) FROM transactions") == [(1,)]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_totals_by_direction_and_currency_without_netting_or_conversion(sessions, fresh_engine):
+    """Защищает: итог — остаток открытых долгов по направлению и валюте (F1, F5): валюты не складываются,
+    встречные долги не зачитываются (вопрос 17), старый код валюты не из списка — своей строкой; закрытые
+    и удалённые долги, запись человека без долга и чужие долги в итог не входят."""
+    await issue(sessions, amount=Decimal("100000"))
+    await repay(sessions, amount=Decimal("30000"))
+    await issue(sessions, amount=Decimal("50000"))
+    await issue(sessions, direction="i_owe", amount=Decimal("20000"))
+    await issue(sessions, person_name="Ольга", amount=Decimal("200"), currency="USD")
+    await add_old_debt(sessions, "EUR", Decimal("500"))
+    await issue(sessions, person_name="Камола", amount=Decimal("40000"))
+    await repay(sessions, person_name="Камола", amount=Decimal("40000"))
+    deleted = await issue(sessions, person_name="Камола", amount=Decimal("1000"))
+    async with fresh_engine.begin() as conn:  # так удаляет DELETE /api/debts/{id} в v0.9.0
+        await conn.execute(text(f"UPDATE debts SET is_active = false WHERE id = {deleted.id}"))
+    await add_person(sessions, "Нодира")
+    await issue(sessions, user_id=USER + 1, amount=Decimal("999"))
+
+    async with sessions() as session:
+        assert await service.debt_totals(session, user_id=USER) == {
+            ("they_owe", "UZS"): Decimal("120000.00"), ("i_owe", "UZS"): Decimal("20000.00"),
+            ("they_owe", "USD"): Decimal("200.00"), ("they_owe", "EUR"): Decimal("500.00")}
+        assert await service.debt_totals(session, user_id=USER, person_name="Сардор") == {
+            ("they_owe", "UZS"): Decimal("120000.00"), ("i_owe", "UZS"): Decimal("20000.00"),
+            ("they_owe", "EUR"): Decimal("500.00")}
+        for person_name in ("Камола", "Нодира"):
+            assert await service.debt_totals(session, user_id=USER, person_name=person_name) == {}
     await assert_one_truth(fresh_engine)
