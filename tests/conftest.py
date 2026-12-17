@@ -256,11 +256,11 @@ def fresh_db_url():
 
 @pytest.fixture
 async def fresh_engine(fresh_db_url):
-    """Движок базы с нуля; каждый тест начинает с пустых таблиц и номеров строк с 1."""
+    """Движок базы с нуля; каждый тест начинает с пустых таблиц (DELETE быстрее TRUNCATE на малых таблицах)."""
     engine = create_async_engine(fresh_db_url, poolclass=NullPool)
-    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
     async with engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        for table in reversed(Base.metadata.sorted_tables):  # сначала таблицы со ссылками
+            await conn.execute(table.delete())
     yield engine
     await engine.dispose()
 
