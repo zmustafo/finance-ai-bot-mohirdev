@@ -10,11 +10,11 @@ import pytest
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from conftest import PILOT_TABLES, V090_T0, V090_USER_ID
+from conftest import PILOT_TABLES, V090_DEBT_OPERATIONS, V090_T0, V090_USER_ID
 from core.services import debts as service
 from db import migrate_old_debts as migrate
 from db.base import Base
-from db.models import DebtLink
+from db.models import Debt, DebtLink, Transaction
 
 A, B = V090_USER_ID, V090_USER_ID + 1
 D, DAY = Decimal, timedelta(days=1)
@@ -383,3 +383,28 @@ async def test_service_repays_migrated_debts_after_apply(v090_db_url, v090_engin
     for user_id, direction, _, amount, currency in REPAYMENTS:
         expected[user_id][(direction, currency)] -= amount
     assert totals == expected
+
+
+@pytest.mark.anyio
+async def test_issue_edited_away_from_its_debt_does_not_double_it(v090_db_url, v090_engine):
+    """Своя находка проверки. Защищает «ни один долг не удваивается» (раздел 3): у долга вида 6 выдачу потом
+    правили (PUT /api/transactions, другая сумма), и к своей строке debts она не подходит. Без защиты скрипт
+    сделал бы из неё документ вида 5 — второй долг того же человека, и остаток вырос бы вдвое. Теперь документа
+    нет, а операция — в отчёте с причиной."""
+    tx_type, category = V090_DEBT_OPERATIONS["debt_given"]
+    at = V090_T0 + 9 * DAY
+    async with v090_engine.begin() as conn:
+        debt_id = await conn.scalar(Debt.__table__.insert().values(
+            user_id=A, direction="they_owe", person_name="Фаррух", amount=D(120000), currency="UZS",
+            description="телефон", created_at=at).returning(Debt.__table__.c.id))
+        await conn.execute(Transaction.__table__.insert().values(
+            user_id=A, type=tx_type, amount=D(100000), currency="UZS", category=category, source="debt_given",
+            person_name="Фаррух", description="телефон", date=at, created_at=at + timedelta(seconds=1)))
+
+    out = await migrate.run(v090_db_url, apply=True)
+
+    assert await fetch(v090_engine, "SELECT id FROM debts WHERE person_name = 'Фаррух'") == [(debt_id,)]
+    async with AsyncSession(v090_engine) as session:
+        totals = await service.debt_totals(session, user_id=A)
+    assert totals[("they_owe", "UZS")] == EXPECTED_TOTALS[A][("they_owe", "UZS")] + D(120000)
+    assert f"у человека есть долг №{debt_id} без найденной выдачи — документ не создан, чтобы не удвоить долг" in out

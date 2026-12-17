@@ -181,14 +181,32 @@ def _link_legacy(plan: Plan, debts: list[Row], covered: dict[int, Decimal], lega
             plan.notes[("debt", debt.id)] = f"погашено {_paid(debt)}, а по связям {covered[debt.id]}"
 
 
-def _create_documents(plan: Plan, user_id: int, free: list[Row]) -> None:
+def _without_issue(plan: Plan, debts: list[Row], issued: set[int]) -> dict[tuple, list[Row]]:
+    """Действующие долги с суммой, у которых нет выдачи и после этого запуска: (имя, направление, валюта) → долги."""
+    issued = issued | {link["debt_id"] for link in plan.links if link["role"] == ISSUE}
+    found = defaultdict(list)
+    for debt in debts:
+        if debt.is_active and debt.amount > 0 and debt.id not in issued:
+            found[(debt.person_name, debt.direction, debt.currency)].append(debt)
+    return found
+
+
+def _create_documents(plan: Plan, user_id: int, free: list[Row], without_issue: dict[tuple, list[Row]]) -> None:
     """Вид 5: операции с person_name, не подошедшие к строкам debts, — документ на каждую выдачу; возвраты человека
-    в той же валюте и направлении — по документам, сначала самые старые, каждому не больше остатка."""
+    в той же валюте и направлении — по документам, сначала самые старые, каждому не больше остатка. Если у человека
+    в той же валюте и направлении есть долг без найденной выдачи, его операции могли быть выдачей этого долга
+    (например, сумму выдачи потом правили): документов нет, иначе долг удвоился бы, — операции в отчёт."""
     groups = defaultdict(list)
     for op in free:
         if op.person_name is not None:
             groups[(op.person_name, KIND[op.source][1], op.currency)].append(op)
-    for (_, direction, _), ops in sorted(groups.items()):
+    for (name, direction, currency), ops in sorted(groups.items()):
+        if (name, direction, currency) in without_issue:
+            for op in ops:
+                plan.notes[("operation", op.id)] = (
+                    f"у человека есть долг {_numbers(without_issue[(name, direction, currency)])} без найденной "
+                    "выдачи — документ не создан, чтобы не удвоить долг")
+            continue
         in_order = sorted(ops, key=lambda op: (op.date, op.id))
         docs = [plan.document(user_id, direction, op) for op in in_order if KIND[op.source][0] == ISSUE]
         for op in (op for op in in_order if KIND[op.source][0] == REPAYMENT):
@@ -228,7 +246,7 @@ def plan_migration(debts: list[Row], operations: list[Row], links: list[Row]) ->
         free = _link_issues(plan, debts_of[user_id], operations_of[user_id], issued)
         free = _link_repayments(plan, debts_of[user_id], free, covered)
         _link_legacy(plan, debts_of[user_id], covered, legacy)
-        _create_documents(plan, user_id, free)
+        _create_documents(plan, user_id, free, _without_issue(plan, debts_of[user_id], issued))
     return plan
 
 
