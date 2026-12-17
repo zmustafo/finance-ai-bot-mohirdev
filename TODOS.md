@@ -1,6 +1,6 @@
 ## Now
-Фаза 2 закончена: `docs/RESEARCH.md` — похожие продукты, трудные места а–ж, стек, версии, ИИ-модели и сводная рекомендация; проверка модели (№ 1) и новые вопросы № 9–11 — в `docs/OPEN_QUESTIONS.md`.
-Дальше — фаза 3 (Planning): выбрать устройство «одной правды» и способ для старых записей, написать `docs/ARCHITECTURE.md` и `docs/STAGES.md`, внести решения в `docs/decisions.md`, оформить README проекта.
+Фаза 3 (Planning) идёт: прототип экрана «Долги» готов — `docs/design/` (прототип, README, 10 скриншотов); допущения по дизайну — вопросы № 12–17 в `docs/OPEN_QUESTIONS.md`.
+Дальше — план: устройство «одной правды» и способ для старых записей, `docs/ARCHITECTURE.md` и `docs/STAGES.md`, решения в `docs/decisions.md`, PRD 0.2 с расхождениями из `docs/design/README.md`, README проекта.
 Срок сдачи — 27.12.2026, 23:59 по Ташкенту.
 
 ## Open
@@ -21,3 +21,4 @@
 - [x] Импорт кода базы v0.9.0: 161 файл байт в байт, `.gitignore` и `.env.example` объединены с шаблонными (0.9.0)
 - [x] Phase 1 (Brainstorm): пилот «Долги» — `docs/brainstorm/01-dolgi.md`, `docs/PRD.md` 0.1, вопросы владельцу в `docs/OPEN_QUESTIONS.md` (0.9.0)
 - [x] Phase 2 (Research): пилот «Долги» — `docs/RESEARCH.md`, итог проверки ИИ-модели и вопросы № 9–11 в `docs/OPEN_QUESTIONS.md` (0.9.0)
+- [x] Phase 3, прототип экрана «Долги»: `docs/design/dolgi-prototype.html`, README папки и 10 скриншотов; решение о токенах в `docs/decisions.md`, вопросы № 12–17 (0.9.0)

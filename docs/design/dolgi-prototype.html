@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Прототип экрана «Долги» — Finance AI Bot</title>
+<style>
+/* Прототип пилота «Долги» (фаза 3): один файл, без сборки и без внешних запросов.
+   Как открыть, адреса состояний, шаги и контраст — docs/design/README.md. */
+
+/* Токены оформления — копия mini_app/src/index.css. Новых цветов нет. */
+:root {
+  --nav-bg:      rgba(10,15,30,0.97);
+  --chart-tick:  rgba(255,255,255,0.35);
+  --tooltip-bg:  #1A2236;
+  --tooltip-border: rgba(255,255,255,0.1);
+  --tooltip-text: #ffffff;
+  --bg:          #0A0F1E;
+  --surface:     #111827;
+  --surface-2:   #1A2236;
+  --surface-3:   #222E45;
+  --border:      rgba(255,255,255,0.07);
+  --border-2:    rgba(255,255,255,0.12);
+  --accent:      #5B6EFE;
+  --accent-2:    #7C8FFE;
+  --green:       #00D4AA;
+  --green-bg:    rgba(0,212,170,0.1);
+  --red:         #FF4757;
+  --red-bg:      rgba(255,71,87,0.1);
+  --gold:        #FFB300;
+  --gold-bg:     rgba(255,179,0,0.1);
+  --text:        #FFFFFF;
+  --text-2:      rgba(255,255,255,0.55);
+  --text-3:      rgba(255,255,255,0.28);
+  --radius-xl:   24px;
+  --radius-lg:   18px;
+  --radius-md:   14px;
+  --radius-sm:   10px;
+}
+
+[data-theme="light"] {
+  --bg:          #F2F4F8;
+  --surface:     #FFFFFF;
+  --surface-2:   #F0F2F7;
+  --surface-3:   #E4E7EF;
+  --border:      rgba(0,0,0,0.07);
+  --border-2:    rgba(0,0,0,0.12);
+  --text:        #0D1117;
+  --text-2:      rgba(0,0,0,0.55);
+  --text-3:      rgba(0,0,0,0.35);
+  --nav-bg:      rgba(255,255,255,0.97);
+  --chart-tick:  rgba(0,0,0,0.4);
+  --tooltip-bg:  #ffffff;
+  --tooltip-border: rgba(0,0,0,0.1);
+  --tooltip-text: #0D1117;
+}
+
+/* Псевдоним существующих токенов, не новый цвет: тёмный текст на цветном фоне.
+   Белый на --accent — 4.11:1, ниже порога 4.5:1 (README, раздел «Контраст»). */
+:root { --ink: var(--bg); color-scheme: dark; }
+[data-theme="light"] { --ink: var(--text); color-scheme: light; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { min-height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  /* Системный шрифт: приложение грузит Inter с Google Fonts (index.css:1), прототип без внешних запросов */
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; line-height: 1.35;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .6; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Панель прототипа — вне «телефона» */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: center; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border-2); }
+.controls .ttl { font-size: 14px; }
+.ctl { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.sel { min-height: 44px; padding: 0 12px; border-radius: var(--radius-md); border: 1px solid var(--border-2); background: var(--surface-2); color: var(--text); font-size: 14px; max-width: 330px; }
+.states { text-align: center; font-size: 13px; color: var(--text-2); padding: 10px 16px 0; line-height: 2; }
+.states a { color: var(--text); display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 4px; }
+.stage { display: flex; flex-wrap: wrap; gap: 24px; justify-content: center; align-items: flex-start; padding: 16px 12px 40px; }
+.phone { position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--bg); border: 1px solid var(--border-2); border-radius: 32px; flex: none; }
+.scenario { width: 340px; max-width: 100%; background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--radius-lg); padding: 16px; font-size: 14px; line-height: 1.5; }
+.scenario h2 { font-size: 16px; margin-bottom: 8px; }
+.scenario ol { padding-left: 20px; } .scenario li { margin: 3px 0; }
+.scenario p + p, .scenario ol + p { margin-top: 8px; }
+.muted { color: var(--text-2); }
+.count { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 15px; }
+.ok { background: var(--green-bg); border-radius: var(--radius-sm); padding: 8px 10px; margin-top: 10px; }
+#selftest { position: fixed; top: 0; left: 0; z-index: 9; padding: 4px 8px; font-size: 12px; background: var(--surface-3); color: var(--text); }
+body.frameless { overflow: hidden; }
+body.frameless .controls, body.frameless .states, body.frameless .scenario { display: none; }
+body.frameless .stage { padding: 0; display: block; }
+body.frameless .phone { border: 0; border-radius: 0; }
+
+/* Экран */
+.app, .screen { position: absolute; inset: 0; }
+.screen { overflow-y: auto; padding-bottom: 104px; scrollbar-width: none; }
+.screen.no-bar { padding-bottom: 24px; }
+.top { display: flex; align-items: center; gap: 10px; padding: 20px 16px 14px 20px; min-height: 76px; }
+.top h1 { font-size: 22px; font-weight: 800; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn { min-height: 44px; min-width: 44px; padding: 8px 14px; border-radius: var(--radius-md); border: 1px solid transparent; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn-main { width: 100%; min-height: 52px; background: var(--accent); color: var(--ink); border-radius: var(--radius-lg); font-size: 16px; }
+.bal .btn-main { min-height: 44px; border-radius: var(--radius-md); font-size: 15px; }
+.btn-main.inline { width: auto; padding: 0 28px; margin-top: 20px; }
+.btn-2 { background: var(--surface-2); color: var(--text); border-color: var(--border-2); }
+.btn-danger { background: var(--red); color: var(--ink); }
+.btn-ghost { background: transparent; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.icon-btn { width: 44px; height: 44px; flex: none; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border-2); color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn.danger { background: var(--red-bg); color: var(--text); }
+.back { min-height: 44px; padding: 8px 12px 8px 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border-2); color: var(--text); display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; flex: none; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px 16px; background: var(--bg); border-top: 1px solid var(--border-2); }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.dot.they { background: var(--green); } .dot.me { background: var(--red); }
+.cur { font-size: .8em; font-weight: 600; }
+
+.totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 16px 18px; }
+.tot { border-radius: var(--radius-lg); padding: 12px 14px 14px; }
+.tot.they { background: var(--green-bg); box-shadow: inset 0 3px 0 var(--green); }
+.tot.me { background: var(--red-bg); box-shadow: inset 0 3px 0 var(--red); }
+.tot-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.tot-amt { font-size: 17px; font-weight: 800; white-space: nowrap; }
+.tot-amt + .tot-amt { margin-top: 2px; }
+.tot-none { font-size: 15px; font-weight: 600; }
+
+.sec { margin: 0 16px 18px; }
+.sec h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; margin: 0 4px 8px; }
+.rows, .txs { list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.row::before { content: ''; width: 4px; flex: none; background: var(--border-2); }
+.row.they::before { background: var(--green); } .row.me::before { background: var(--red); }
+.row-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 40px 1fr auto; grid-template-areas: "ava name amts" "ava due due"; column-gap: 10px; row-gap: 4px; align-items: center; padding: 12px; background: none; border: 0; text-align: left; min-height: 64px; }
+.ava { grid-area: ava; width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; background: var(--surface-2); }
+.row.they .ava { background: var(--green-bg); } .row.me .ava { background: var(--red-bg); }
+.name { grid-area: name; font-size: 15px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amts { grid-area: amts; text-align: right; display: flex; flex-direction: column; gap: 2px; }
+.amt { font-size: 15px; font-weight: 800; white-space: nowrap; }
+.sub { grid-area: due; font-size: 12px; color: var(--text-2); }
+.row-add { width: 50px; flex: none; border: 0; border-left: 1px solid var(--border); background: none; color: var(--text-2); display: flex; align-items: center; justify-content: center; }
+.due { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.due.over { background: var(--red-bg); color: var(--text); }
+.due.today { background: var(--gold-bg); color: var(--text); }
+
+.bal { display: flex; margin: 0 16px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.bal::before { content: ''; width: 4px; flex: none; background: var(--border-2); }
+.bal.they::before { background: var(--green); } .bal.me::before { background: var(--red); }
+.bal-in { flex: 1; padding: 12px 14px 14px; }
+.bal-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.bal-dir { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
+.bal-amt { font-size: 24px; font-weight: 800; white-space: nowrap; }
+.bal-due { margin-top: 6px; }
+.bal-act { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 16px 18px; }
+.acts .wide { grid-column: 1 / -1; }
+.tx { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 8px 8px 12px; }
+.tx-ico { width: 38px; height: 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 16px; flex: none; }
+.tx-ico.in { background: var(--green-bg); } .tx-ico.out { background: var(--red-bg); }
+.tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tx-label { font-size: 14px; font-weight: 700; }
+.tx-amt { font-size: 14px; font-weight: 800; white-space: nowrap; }
+.tx-meta { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { font-size: 14px; color: var(--text-2); padding: 8px 4px; }
+
+.center { text-align: center; padding: 56px 28px 0; }
+.center .big { font-size: 48px; line-height: 1; }
+.center h2 { font-size: 19px; font-weight: 800; margin-top: 14px; }
+.center p { font-size: 15px; color: var(--text-2); margin-top: 8px; line-height: 1.45; }
+.center .code { font-size: 13px; }
+.sk-list { display: flex; flex-direction: column; gap: 8px; margin: 0 16px; }
+.sk { height: 68px; border-radius: var(--radius-lg); background: var(--surface-2); animation: pulse 1.2s ease-in-out infinite; }
+.sk.wide2 { height: 96px; }
+@keyframes pulse { 50% { opacity: .45; } }
+
+/* Лист снизу */
+.scrim { position: absolute; inset: 0; background: var(--bg); opacity: .78; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 92%; display: flex; flex-direction: column; background: var(--surface); border-top: 1px solid var(--border-2); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 14px 6px 20px; }
+.sheet-head h2 { font-size: 19px; font-weight: 800; }
+.sheet-body { overflow-y: auto; padding: 4px 20px 8px; scrollbar-width: none; }
+.sheet-foot { padding: 12px 16px 16px; border-top: 1px solid var(--border); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.field { margin-bottom: 16px; }
+.field label, .lbl { display: block; font-size: 13px; font-weight: 700; color: var(--text-2); margin-bottom: 6px; }
+.lbl2 { font-size: 13px; color: var(--text-2); margin-top: 8px; }
+.inp { width: 100%; min-height: 48px; padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--border-2); background: var(--surface-2); color: var(--text); font-size: 16px; }
+.inp:focus-visible { border-color: var(--accent); }
+.inp.big { font-size: 22px; font-weight: 800; }
+.inp[aria-invalid="true"] { border-color: var(--red); border-width: 2px; }
+.with-cur { display: flex; align-items: center; gap: 10px; }
+.cur-tag { font-size: 15px; font-weight: 700; color: var(--text-2); }
+.err { font-size: 14px; font-weight: 600; color: var(--text); margin-top: 6px; }
+.err::before { content: '⚠ '; }
+.hint { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); margin-top: 6px; min-height: 18px; }
+.sub-head { font-size: 15px; color: var(--text-2); margin-bottom: 12px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.chip { min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-2); background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 700; white-space: nowrap; flex: none; }
+.chip[aria-pressed="true"], .opt[aria-pressed="true"] { background: var(--accent); color: var(--ink); border-color: transparent; }
+.chip[aria-pressed="true"]::before, .opt[aria-pressed="true"]::before { content: '✓ '; }
+.seg2, .seg3 { display: grid; gap: 8px; }
+.seg2 { grid-template-columns: 1fr 1fr; } .seg3 { grid-template-columns: repeat(3, 1fr); }
+.opt { min-height: 48px; border-radius: var(--radius-md); border: 1px solid var(--border-2); background: var(--surface-2); color: var(--text); font-size: 15px; font-weight: 800; }
+.opt.they[aria-pressed="true"] { background: var(--green); }
+.opt.me[aria-pressed="true"] { background: var(--red); }
+.card { background: var(--surface-2); border-radius: var(--radius-md); padding: 12px 16px; margin-bottom: 8px; }
+.card .meta { font-size: 13px; color: var(--text-2); margin-top: 4px; }
+.okmsg { background: var(--green-bg); border-radius: var(--radius-md); padding: 14px; text-align: center; font-weight: 700; }
+.toast { position: absolute; left: 16px; right: 16px; bottom: 92px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 14px; min-height: 52px; border-radius: var(--radius-md); background: var(--surface-3); border: 1px solid var(--border-2); font-size: 14px; font-weight: 700; }
+.toast.low { bottom: 16px; }
+
+/* Макет бота */
+.chat { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border-2); }
+.bot-ava { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--ink); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; flex: none; }
+.chat-title { display: block; font-size: 15px; font-weight: 800; }
+.chat-sub { display: block; font-size: 12px; color: var(--text-2); }
+.msgs { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: none; }
+.mock-note { align-self: center; max-width: 92%; font-size: 12px; color: var(--text-2); text-align: center; background: var(--surface); border-radius: 10px; padding: 6px 10px; }
+.msg { max-width: 86%; padding: 8px 12px; border-radius: 16px; font-size: 15px; line-height: 1.4; white-space: pre-line; }
+.msg.in { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+.msg.out { align-self: flex-end; background: var(--surface-2); border-bottom-right-radius: 4px; }
+.msg .time { display: block; text-align: right; font-size: 11px; color: var(--text-2); margin-top: 2px; }
+.transcript { display: block; font-size: 14px; margin-top: 4px; }
+.kb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 86%; }
+.kb button { min-height: 44px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border-2); color: var(--text); font-size: 13px; font-weight: 700; padding: 4px; }
+.reply-kb { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; padding: 10px 12px 14px; background: var(--surface); border-top: 1px solid var(--border-2); }
+.reply-kb .btn { font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="controls" id="controls">
+  <p class="ttl"><b>Прототип «Долги»</b> · данные вымышленные</p>
+  <div class="ctl" role="group" aria-label="Тема"><span>Тема</span>
+    <button type="button" class="chip" data-theme-btn="dark">Тёмная</button>
+    <button type="button" class="chip" data-theme-btn="light">Светлая</button>
+  </div>
+  <div class="ctl" role="group" aria-label="Язык"><span>Язык</span>
+    <button type="button" class="chip" data-lang-btn="ru">RU</button>
+    <button type="button" class="chip" data-lang-btn="uz">UZ</button>
+  </div>
+  <div class="ctl"><label for="sc-select">Сценарий</label>
+    <select id="sc-select" class="sel">
+      <option value="">— свободно —</option>
+      <option value="c1new">С1. Дать в долг новому человеку</option>
+      <option value="c1known">С1. Дать в долг знакомому</option>
+      <option value="c2">С2. Взять в долг 50 $</option>
+      <option value="c3">С3. Частичный возврат голосом в боте</option>
+      <option value="c4">С4. Долг голосом в боте → Mini App</option>
+      <option value="c5">С5. Итоги по валютам</option>
+      <option value="full">Полный возврат</option>
+      <option value="part">Частичный возврат в Mini App</option>
+    </select>
+  </div>
+  <button type="button" class="btn btn-2" id="reset">Сбросить</button>
+</header>
+<nav class="states" id="states" aria-label="Состояния прототипа"></nav>
+<div class="stage">
+  <div class="phone" id="phone" role="region" aria-label="Экран «Долги»"></div>
+  <aside class="scenario" id="scenario" aria-live="polite"></aside>
+</div>
+<div id="live" class="sr-only" role="status" aria-live="polite"></div>
+<p id="selftest" hidden></p>
+<noscript><p style="padding:20px">Прототипу нужен JavaScript.</p></noscript>
+<script>
+(() => {
+  'use strict'
+
+  /* ── Общее ─────────────────────────────────────────────── */
+  // «Сегодня» зафиксировано, чтобы снимки и автотест не зависели от дня запуска (README)
+  const TODAY = '2026-12-20'
+  const CURS = ['UZS', 'USD', 'RUB']
+  // Формат как в Debts.tsx:10 (ru-RU, пробел между разрядами), но с копейками и центами: USD и RUB бывают дробными
+  const fmt = n => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(n)
+  const fmtBot = n => Math.round(n).toLocaleString('en-US')   // как в боте: f"{amount:,.0f}", parser.py:259
+  const round2 = n => Math.round(n * 100) / 100
+  const plural = (n, one, few, many) => {
+    const a = n % 10, b = n % 100
+    return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many
+  }
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+  const days = iso => Math.round((Date.parse(iso + 'T00:00:00Z') - Date.parse(TODAY + 'T00:00:00Z')) / 864e5)
+  const initials = s => s.trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()   // как в Debts.tsx
+  let seq = 0
+  const uid = p => p + 'n' + (++seq)
+
+  /* ── Тексты ────────────────────────────────────────────────
+     «i18n.ts: …» — строка из mini_app/src/i18n.ts (блоки ru и uz).
+     «НОВАЯ» — такой строки в приложении нет; у каждой новой строки (ru и uz) пометка «узбекский проверяет владелец»: её узбекский вариант проверяет владелец. */
+  const S = {
+    ru: {
+      title: 'Долги',                                   // i18n.ts: nav.debts
+      they: 'Мне должны',                               // i18n.ts: debts.theyOweMe, без значка 📥
+      me: 'Я должен',                                   // i18n.ts: debts.iOwe, без значка 📤
+      newDebt: 'Новый долг',                            // i18n.ts: debts.newDebt
+      personName: 'Имя человека',                       // i18n.ts: debts.personName
+      amount: 'Сумма',                                  // i18n.ts: debts.amountPlaceholder
+      desc: 'Описание (необязательно)',                 // i18n.ts: debts.descOptional
+      due: 'Срок возврата (необязательно)',             // i18n.ts: debts.dueDate
+      save: 'Сохранить',                                // i18n.ts: debts.save
+      saving: 'Сохранение...',                          // i18n.ts: debts.saving
+      errAmount: 'Введите сумму',                       // i18n.ts: debts.errAmount
+      errName: 'Введите имя',                           // i18n.ts: debts.errName
+      errConn: 'Ошибка соединения',                     // i18n.ts: debts.errConn
+      back: 'Назад',                                    // i18n.ts: debts.back
+      allClosed: 'Все закрыты',                         // i18n.ts: debts.allClosed
+      history: 'История операций',                      // i18n.ts: debts.history
+      historyEmpty: 'История пуста',                    // i18n.ts: debts.historyEmpty
+      debtGiven: 'Дал в долг',                          // i18n.ts: debts.debtGiven
+      debtTaken: 'Взял в долг',                         // i18n.ts: debts.debtTaken
+      debtReturned: 'Вернули долг',                     // i18n.ts: debts.debtReturned
+      debtPaid: 'Погасил долг',                         // i18n.ts: debts.debtPaid
+      newPerson: 'Новый человек',                       // i18n.ts: debts.newPerson
+      editTxTitle: 'Редактировать операцию',            // i18n.ts: debts.editTxTitle
+      leftNow: 'Остаток долга',                         // i18n.ts: debts.debtBalance
+      edit: 'Редактировать',                            // i18n.ts: transactions.edit
+      del: 'Удалить',                                   // i18n.ts: transactions.delete
+      txCount: n => `${n} ${plural(n, 'операция', 'операции', 'операций')}`,  // i18n.ts: transactions.txCount, но со склонением: там «2 операций»
+      cancel: 'Отмена',                                 // i18n.ts: templates.cancel
+      reportBtn: '📊 Отчёт',                            // i18n.ts: reports.reportBtn
+      debtReport: 'Отчёт по',                           // i18n.ts: reports.debtReport
+      createBtn: 'Создать отчёт',                       // i18n.ts: reports.createBtn
+      creating: 'Формирование...',                      // i18n.ts: reports.creating
+      sent: '✅ Отчёт отправлен в Telegram',            // i18n.ts: reports.sent
+      totals: 'Итого по валютам',                       // НОВАЯ — узбекский проверяет владелец
+      nothing: 'нет',                                   // НОВАЯ — узбекский проверяет владелец
+      noDebt: 'Без долгов',                             // НОВАЯ — узбекский проверяет владелец
+      emptyTitle: 'Долгов пока нет',                    // НОВАЯ — узбекский проверяет владелец
+      emptyHint: 'Запишите долг кнопкой ниже или скажите боту голосом или текстом.',            // НОВАЯ — узбекский проверяет владелец
+      errTitle: 'Не удалось загрузить долги',           // НОВАЯ — узбекский проверяет владелец
+      errHint: 'Проверьте интернет и попробуйте ещё раз. Записи не пропали — они на сервере.',  // НОВАЯ — узбекский проверяет владелец
+      retry: 'Повторить',                               // НОВАЯ — узбекский проверяет владелец
+      loading: 'Загрузка…',                             // НОВАЯ — узбекский проверяет владелец
+      dirLabel: 'Кто кому должен',                      // НОВАЯ — узбекский проверяет владелец
+      gave: 'Я дал',                                    // НОВАЯ — узбекский проверяет владелец (PRD F8)
+      took: 'Я взял',                                   // НОВАЯ — узбекский проверяет владелец (PRD F8)
+      toThey: 'Попадёт в «Мне должны»',                 // НОВАЯ — узбекский проверяет владелец
+      toMe: 'Попадёт в «Я должен»',                     // НОВАЯ — узбекский проверяет владелец
+      cur: 'Валюта',                                    // НОВАЯ — узбекский проверяет владелец
+      pick: 'Или выберите из списка',                   // НОВАЯ — узбекский проверяет владелец
+      exists: n => `Есть в списке: ${n}`,               // НОВАЯ — узбекский проверяет владелец
+      noDue: 'Без срока',                               // НОВАЯ — узбекский проверяет владелец
+      week: 'Через неделю',                             // НОВАЯ — узбекский проверяет владелец
+      month: 'Через месяц',                             // НОВАЯ — узбекский проверяет владелец
+      dueLeft: n => `осталось ${n} ${plural(n, 'день', 'дня', 'дней')}`,       // НОВАЯ — узбекский проверяет владелец
+      dueToday: 'срок сегодня',                         // НОВАЯ — узбекский проверяет владелец
+      dueOver: n => `просрочено на ${n} ${plural(n, 'день', 'дня', 'дней')}`,  // НОВАЯ — узбекский проверяет владелец
+      close: 'Закрыть',                                 // НОВАЯ — узбекский проверяет владелец (PRD F9)
+      closeAria: s => `Закрыть: долг возвращён полностью, ${s}`,               // НОВАЯ — узбекский проверяет владелец
+      partial: 'Частично',                              // НОВАЯ — узбекский проверяет владелец
+      partialAria: s => `Частичный возврат: остаток ${s}`,                     // НОВАЯ — узбекский проверяет владелец
+      closed: s => `Долг закрыт: ${s}`,                 // НОВАЯ — узбекский проверяет владелец
+      undo: 'Отменить',                                 // НОВАЯ — узбекский проверяет владелец
+      saved: 'Записано',                                // НОВАЯ — узбекский проверяет владелец
+      partThey: 'Мне вернули часть',                    // НОВАЯ — узбекский проверяет владелец
+      partMe: 'Я вернул часть',                         // НОВАЯ — узбекский проверяет владелец
+      rest: s => `Остаток: ${s}`,                       // НОВАЯ — узбекский проверяет владелец
+      after: s => `После возврата останется: ${s}`,     // НОВАЯ — узбекский проверяет владелец
+      tooMuch: s => `Больше остатка (${s}). Вернули всё — нажмите «Закрыть»`,  // НОВАЯ — узбекский проверяет владелец
+      tooSmall: s => `Меньше уже возвращённого (${s})`, // НОВАЯ — узбекский проверяет владелец
+      overRest: s => `Больше остатка долга (${s})`,     // НОВАЯ — узбекский проверяет владелец
+      gaveBtn: 'Я дал в долг',                          // НОВАЯ — узбекский проверяет владелец
+      tookBtn: 'Я взял в долг',                         // НОВАЯ — узбекский проверяет владелец
+      addFor: n => `Новый долг: ${n}`,                  // НОВАЯ — узбекский проверяет владелец
+      delPerson: 'Удалить человека',                    // НОВАЯ — узбекский проверяет владелец
+      delPersonQ: 'Удалить человека из списка?',        // НОВАЯ — узбекский проверяет владелец
+      delTxQ: 'Удалить эту операцию?',                  // НОВАЯ — узбекский проверяет владелец
+      closeSheet: 'Закрыть окно',                       // НОВАЯ — узбекский проверяет владелец
+      opDate: 'Дата операции',                          // НОВАЯ — узбекский проверяет владелец
+      botSub: 'бот',                                    // НОВАЯ — узбекский проверяет владелец
+      voice: 'Голосовое',                               // НОВАЯ — узбекский проверяет владелец
+      vRet: 'Азиз вернул 50 000',                       // НОВАЯ — узбекский проверяет владелец (вымышленный пример)
+      vDebt: 'Дал Жасуру 300 000 до 27 декабря',        // НОВАЯ — узбекский проверяет владелец (вымышленный пример)
+      retTitle: 'Возврат долга распознан:',             // НОВАЯ — узбекский проверяет владелец (по образцу parser.py:288)
+      from: 'От кого',                                  // НОВАЯ — узбекский проверяет владелец
+      sum: 'Сумма',                                     // как в боте: parser.py:290
+      leftAfter: 'Долг после возврата',                 // НОВАЯ — узбекский проверяет владелец
+      retSaved: 'Возврат записан!',                     // НОВАЯ — узбекский проверяет владелец (по образцу bot/handlers/debts.py:65)
+      editNote: 'Правка полей — как сейчас в боте, в макете не показана.',                       // НОВАЯ — узбекский проверяет владелец
+      mockNote: 'Макет бота. Кнопки и карточка долга — как в коде, пока только на русском.',     // НОВАЯ — узбекский проверяет владелец
+      cancelled: '❌ Отменено',                          // НОВАЯ — узбекский проверяет владелец
+    },
+    uz: {
+      title: 'Qarzlar',                                 // i18n.ts: nav.debts
+      they: 'Menga qarzdor',                            // i18n.ts: debts.theyOweMe, без значка 📥
+      me: 'Men qarzdorman',                             // i18n.ts: debts.iOwe, без значка 📤
+      newDebt: 'Yangi qarz',                            // i18n.ts: debts.newDebt
+      personName: 'Shaxs ismi',                         // i18n.ts: debts.personName
+      amount: 'Miqdor',                                 // i18n.ts: debts.amountPlaceholder
+      desc: 'Tavsif (ixtiyoriy)',                       // i18n.ts: debts.descOptional
+      due: 'Qaytarish muddati (ixtiyoriy)',             // i18n.ts: debts.dueDate
+      save: 'Saqlash',                                  // i18n.ts: debts.save
+      saving: 'Saqlanmoqda...',                         // i18n.ts: debts.saving
+      errAmount: 'Miqdorni kiriting',                   // i18n.ts: debts.errAmount
+      errName: 'Ismni kiriting',                        // i18n.ts: debts.errName
+      errConn: 'Ulanish xatosi',                        // i18n.ts: debts.errConn
+      back: 'Orqaga',                                   // i18n.ts: debts.back
+      allClosed: 'Barchasi yopiq',                      // i18n.ts: debts.allClosed
+      history: 'Operatsiyalar tarixi',                  // i18n.ts: debts.history
+      historyEmpty: "Tarix bo'sh",                      // i18n.ts: debts.historyEmpty
+      debtGiven: 'Qarz berdi',                          // i18n.ts: debts.debtGiven
+      debtTaken: 'Qarz oldi',                           // i18n.ts: debts.debtTaken
+      debtReturned: 'Qarzni qaytardi',                  // i18n.ts: debts.debtReturned
+      debtPaid: "Qarzni to'ladi",                       // i18n.ts: debts.debtPaid
+      newPerson: 'Yangi shaxs',                         // i18n.ts: debts.newPerson
+      editTxTitle: 'Operatsiyani tahrirlash',           // i18n.ts: debts.editTxTitle
+      leftNow: "Qarz qoldig'i",                         // i18n.ts: debts.debtBalance
+      edit: 'Tahrirlash',                               // i18n.ts: transactions.edit
+      del: "O'chirish",                                 // i18n.ts: transactions.delete
+      txCount: n => `${n} ta operatsiya`,               // i18n.ts: transactions.txCount
+      cancel: 'Bekor qilish',                           // i18n.ts: templates.cancel
+      reportBtn: '📊 Hisobot',                          // i18n.ts: reports.reportBtn
+      debtReport: 'Hisobot:',                           // i18n.ts: reports.debtReport
+      createBtn: 'Hisobot yaratish',                    // i18n.ts: reports.createBtn
+      creating: 'Tayyorlanmoqda...',                    // i18n.ts: reports.creating
+      sent: '✅ Hisobot Telegramga yuborildi',          // i18n.ts: reports.sent
+      totals: "Valyutalar bo'yicha jami",               // НОВАЯ — узбекский проверяет владелец
+      nothing: "yo'q",                                  // НОВАЯ — узбекский проверяет владелец
+      noDebt: "Qarzi yo'q",                             // НОВАЯ — узбекский проверяет владелец
+      emptyTitle: "Hozircha qarzlar yo'q",              // НОВАЯ — узбекский проверяет владелец
+      emptyHint: 'Qarzni pastdagi tugma bilan yozing yoki botga ovozli yoxud matnli xabar yuboring.',    // НОВАЯ — узбекский проверяет владелец
+      errTitle: "Qarzlarni yuklab bo'lmadi",            // НОВАЯ — узбекский проверяет владелец
+      errHint: "Internetni tekshirib, qayta urinib ko'ring. Yozuvlar yo'qolmagan — ular serverda.",     // НОВАЯ — узбекский проверяет владелец
+      retry: 'Qayta urinish',                           // НОВАЯ — узбекский проверяет владелец
+      loading: 'Yuklanmoqda…',                          // НОВАЯ — узбекский проверяет владелец
+      dirLabel: 'Kim kimga qarzdor',                    // НОВАЯ — узбекский проверяет владелец
+      gave: 'Men berdim',                               // НОВАЯ — узбекский проверяет владелец
+      took: 'Men oldim',                                // НОВАЯ — узбекский проверяет владелец
+      toThey: "«Menga qarzdor» bo'limiga tushadi",      // НОВАЯ — узбекский проверяет владелец
+      toMe: "«Men qarzdorman» bo'limiga tushadi",       // НОВАЯ — узбекский проверяет владелец
+      cur: 'Valyuta',                                   // НОВАЯ — узбекский проверяет владелец
+      pick: "Yoki ro'yxatdan tanlang",                  // НОВАЯ — узбекский проверяет владелец
+      exists: n => `Ro'yxatda bor: ${n}`,               // НОВАЯ — узбекский проверяет владелец
+      noDue: 'Muddatsiz',                               // НОВАЯ — узбекский проверяет владелец
+      week: 'Bir haftadan keyin',                       // НОВАЯ — узбекский проверяет владелец
+      month: 'Bir oydan keyin',                         // НОВАЯ — узбекский проверяет владелец
+      dueLeft: n => `${n} kun qoldi`,                   // НОВАЯ — узбекский проверяет владелец
+      dueToday: 'muddat — bugun',                       // НОВАЯ — узбекский проверяет владелец
+      dueOver: n => `muddati ${n} kun o'tdi`,           // НОВАЯ — узбекский проверяет владелец
+      close: 'Yopish',                                  // НОВАЯ — узбекский проверяет владелец
+      closeAria: s => `Yopish: qarz to'liq qaytarildi, ${s}`,          // НОВАЯ — узбекский проверяет владелец
+      partial: 'Qisman',                                // НОВАЯ — узбекский проверяет владелец
+      partialAria: s => `Qisman qaytarish: qoldiq ${s}`,               // НОВАЯ — узбекский проверяет владелец
+      closed: s => `Qarz yopildi: ${s}`,                // НОВАЯ — узбекский проверяет владелец
+      undo: 'Bekor qilish',                             // НОВАЯ — узбекский проверяет владелец
+      saved: 'Yozildi',                                 // НОВАЯ — узбекский проверяет владелец
+      partThey: 'Menga qisman qaytarildi',              // НОВАЯ — узбекский проверяет владелец
+      partMe: 'Qisman qaytardim',                       // НОВАЯ — узбекский проверяет владелец
+      rest: s => `Qoldiq: ${s}`,                        // НОВАЯ — узбекский проверяет владелец
+      after: s => `Qaytarilgandan keyin qoladi: ${s}`,  // НОВАЯ — узбекский проверяет владелец
+      tooMuch: s => `Qoldiqdan ko'p (${s}). Hammasi qaytarilgan bo'lsa — «Yopish»ni bosing`,  // НОВАЯ — узбекский проверяет владелец
+      tooSmall: s => `Qaytarilgan summadan kam (${s})`, // НОВАЯ — узбекский проверяет владелец
+      overRest: s => `Qarz qoldig'idan ko'p (${s})`,    // НОВАЯ — узбекский проверяет владелец
+      gaveBtn: 'Qarz berdim',                           // НОВАЯ — узбекский проверяет владелец
+      tookBtn: 'Qarz oldim',                            // НОВАЯ — узбекский проверяет владелец
+      addFor: n => `Yangi qarz: ${n}`,                  // НОВАЯ — узбекский проверяет владелец
+      delPerson: "Shaxsni o'chirish",                   // НОВАЯ — узбекский проверяет владелец
+      delPersonQ: "Shaxsni ro'yxatdan o'chirasizmi?",   // НОВАЯ — узбекский проверяет владелец
+      delTxQ: "Bu operatsiyani o'chirasizmi?",          // НОВАЯ — узбекский проверяет владелец
+      closeSheet: 'Oynani yopish',                      // НОВАЯ — узбекский проверяет владелец
+      opDate: 'Operatsiya sanasi',                      // НОВАЯ — узбекский проверяет владелец
+      botSub: 'bot',                                    // НОВАЯ — узбекский проверяет владелец
+      voice: 'Ovozli xabar',                            // НОВАЯ — узбекский проверяет владелец
+      vRet: 'Aziz 50 000 qaytardi',                     // НОВАЯ — узбекский проверяет владелец
+      vDebt: 'Jasurga 300 000 berdim, 27-dekabrgacha',  // НОВАЯ — узбекский проверяет владелец
+      retTitle: 'Qarz qaytarilishi aniqlandi:',         // НОВАЯ — узбекский проверяет владелец
+      from: 'Kimdan',                                   // НОВАЯ — узбекский проверяет владелец
+      sum: 'Miqdor',                                    // i18n.ts: debts.amountPlaceholder
+      leftAfter: 'Qaytarilgandan keyin qarz',           // НОВАЯ — узбекский проверяет владелец
+      retSaved: 'Qaytarish yozildi!',                   // НОВАЯ — узбекский проверяет владелец
+      editNote: "Maydonlarni tahrirlash — hozirgi botdagidek, maketda ko'rsatilmagan.",  // НОВАЯ — узбекский проверяет владелец
+      mockNote: 'Bot maketi. Tugmalar va qarz kartasi — koddagidek, hozircha faqat rus tilida.',  // НОВАЯ — узбекский проверяет владелец
+      cancelled: '❌ Bekor qilindi',                    // НОВАЯ — узбекский проверяет владелец
+    },
+  }
+
+  /* ── Вымышленные данные: имена, суммы и даты придуманы (README) ── */
+  const PEOPLE = [
+    { id: 'aziz', ru: 'Азиз', uz: 'Aziz' },
+    { id: 'timur', ru: 'Тимур', uz: 'Timur' },
+    { id: 'nodira', ru: 'Нодира', uz: 'Nodira' },
+    { id: 'kamola', ru: 'Камола', uz: 'Kamola' },
+    { id: 'jasur', ru: 'Жасур', uz: 'Jasur' },
+    { id: 'lola', ru: 'Лола', uz: 'Lola' },
+  ]
+  // Долг — документ (направление, сумма, валюта, срок), возвраты — платежи к нему (RESEARCH.md, раздел 2а)
+  const DEBTS = [
+    { id: 'd1', p: 'aziz', dir: 'they', cur: 'UZS', amount: 200000, due: '2026-12-23', date: '2026-12-05', desc: null },
+    { id: 'd2', p: 'timur', dir: 'they', cur: 'UZS', amount: 2000000, due: '2027-01-01', date: '2026-11-20', desc: { ru: 'на ремонт', uz: "ta'mirga" } },
+    { id: 'd3', p: 'timur', dir: 'they', cur: 'USD', amount: 100, due: null, date: '2026-12-10', desc: null },
+    { id: 'd4', p: 'nodira', dir: 'me', cur: 'USD', amount: 50, due: '2026-12-18', date: '2026-12-01', desc: null },
+    { id: 'd5', p: 'kamola', dir: 'me', cur: 'RUB', amount: 2000, due: '2027-01-19', date: '2026-12-15', desc: null },
+    { id: 'd6', p: 'jasur', dir: 'they', cur: 'UZS', amount: 150000, due: null, date: '2026-10-02', desc: null },
+  ]
+  const PAYS = [
+    { id: 'p1', d: 'd2', amount: 500000, date: '2026-12-12', desc: null },
+    { id: 'p2', d: 'd6', amount: 150000, date: '2026-11-01', desc: null },
+  ]
+
+  /* ── Данные и расчёты (только в памяти: после перезагрузки всё сбрасывается) ── */
+  let db
+  const reset = () => { db = JSON.parse(JSON.stringify({ people: PEOPLE, debts: DEBTS, pays: PAYS })) }
+  const clearAll = () => { db = { people: [], debts: [], pays: [] } }
+  const person = id => db.people.find(p => p.id === id)
+  const nm = p => p[ui.lang] || p.ru
+  const txt = v => (v && typeof v === 'object' ? v[ui.lang] : v || '')
+  const paid = d => round2(db.pays.filter(x => x.d === d.id).reduce((s, x) => s + x.amount, 0))
+  const rest = d => Math.max(0, round2(d.amount - paid(d)))
+  const debtsOf = (pid, dir, cur) => db.debts.filter(d => d.p === pid && (!dir || d.dir === dir) && (!cur || d.cur === cur))
+  const restOf = (pid, dir, cur) => round2(debtsOf(pid, dir, cur).reduce((s, d) => s + rest(d), 0))
+  const sums = list => {
+    const r = { they: {}, me: {} }
+    for (const d of list) { const x = rest(d); if (x > 0) r[d.dir][d.cur] = round2((r[d.dir][d.cur] || 0) + x) }
+    return r
+  }
+  const nearestDue = list => list.filter(d => rest(d) > 0 && d.due).map(d => d.due).sort()[0] || null
+  const findPerson = name => {
+    const k = name.trim().toLowerCase()
+    return k ? db.people.find(p => [p.ru, p.uz].some(x => x.toLowerCase() === k)) || null : null
+  }
+
+  // Возврат гасит самые старые долги этой валюты и направления (RESEARCH.md, раздел 2а); больше остатка — нельзя
+  function pay(pid, dir, cur, amount, date, desc) {
+    const list = debtsOf(pid, dir, cur).filter(d => rest(d) > 0).sort((a, b) => a.date.localeCompare(b.date))
+    const total = round2(list.reduce((s, d) => s + rest(d), 0))
+    if (!(amount > 0) || amount > total) return null
+    const made = []
+    let left = amount
+    for (const d of list) {
+      if (left <= 0) break
+      const x = Math.min(left, rest(d))
+      const p = { id: uid('p'), d: d.id, amount: round2(x), date, desc: desc || null }
+      db.pays.push(p); made.push(p.id); left = round2(left - x)
+    }
+    return made
+  }
+  const unpay = ids => { db.pays = db.pays.filter(p => !ids.includes(p.id)) }
+
+  function addDebt(f) {
+    let p = findPerson(f.name)
+    if (!p) { p = { id: uid('x'), ru: f.name.trim(), uz: f.name.trim(), mine: true }; db.people.push(p) }
+    db.debts.push({ id: uid('d'), p: p.id, dir: f.dir, cur: f.cur, amount: f.amount, due: f.due || null, date: TODAY, desc: (f.desc || '').trim() || null, mine: true })
+    return p
+  }
+
+  function ops(pid) {
+    const r = []
+    for (const d of debtsOf(pid)) {
+      r.push({ id: d.id, kind: d.dir === 'they' ? 'given' : 'taken', amount: d.amount, cur: d.cur, date: d.date, desc: d.desc })
+      for (const p of db.pays.filter(x => x.d === d.id)) r.push({ id: p.id, kind: d.dir === 'they' ? 'returned' : 'paid', amount: p.amount, cur: d.cur, date: p.date, desc: p.desc })
+    }
+    return r.sort((a, b) => b.date.localeCompare(a.date))
+  }
+  const opById = id => {
+    const d = db.debts.find(x => x.id === id)
+    if (d) return { kind: 'debt', d }
+    const p = db.pays.find(x => x.id === id)
+    return p ? { kind: 'pay', p, d: db.debts.find(x => x.id === p.d) } : null
+  }
+  function delOp(id) {
+    const o = opById(id)
+    if (!o) return
+    if (o.kind === 'debt') { db.pays = db.pays.filter(p => p.d !== o.d.id); db.debts = db.debts.filter(d => d.id !== o.d.id) }
+    else db.pays = db.pays.filter(p => p.id !== id)
+  }
+
+  /* ── Состояние экрана ── */
+  const ui = { view: 'list', pid: null, sheet: null, toast: null, chat: null, theme: 'dark', lang: 'ru', sc: null, focus: null }
+  let frameless = false
+  let lastHash = null
+  const phone = document.getElementById('phone')
+  const live = document.getElementById('live')
+  const scSelect = document.getElementById('sc-select')
+
+  const ICON = {
+    plus: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg>',
+    back: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+    x: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6 6l12 12M6 18L18 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>',
+  }
+
+  function dueBadge(due, t) {
+    const n = days(due)
+    if (n > 0) return `<span class="due">${t.dueLeft(n)}</span>`
+    if (n === 0) return `<span class="due today"><span aria-hidden="true">⏰ </span>${t.dueToday}</span>`
+    return `<span class="due over"><span aria-hidden="true">⚠ </span>${t.dueOver(-n)}</span>`
+  }
+  const signOf = dir => (dir === 'they' ? '+' : '−')
+  const money = (n, c) => `${fmt(n)} <span class="cur">${c}</span>`
+
+  /* ── Список ── */
+  function listView(t) {
+    let h = `<div class="top"><h1>${t.title}</h1></div>`
+    if (ui.view === 'loading') return h + `<div class="sk-list" aria-busy="true"><p class="sr-only">${t.loading}</p><div class="sk wide2"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>`
+    if (ui.view === 'error') return h + `<div class="center" role="alert"><p class="big" aria-hidden="true">⚠️</p><h2>${t.errTitle}</h2><p>${t.errHint}</p><p class="code">${t.errConn}</p><button type="button" class="btn btn-main inline" data-act="retry">${t.retry}</button></div>`
+    if (!db.people.length) return h + `<div class="center"><p class="big" aria-hidden="true">🤝</p><h2>${t.emptyTitle}</h2><p>${t.emptyHint}</p></div>`
+    const all = sums(db.debts)
+    h += `<section class="totals" aria-label="${t.totals}">${totCol('they', all.they, t)}${totCol('me', all.me, t)}</section>`
+    for (const dir of ['they', 'me']) {
+      const key = p => nearestDue(debtsOf(p.id, dir)) || '9999'
+      const ps = db.people.filter(p => restOf(p.id, dir) > 0).sort((a, b) => key(a).localeCompare(key(b)))
+      if (ps.length) h += `<section class="sec"><h2><span class="dot ${dir}" aria-hidden="true"></span>${t[dir]} · ${ps.length}</h2><ul class="rows">${ps.map(p => row(p, dir, t)).join('')}</ul></section>`
+    }
+    const zero = db.people.filter(p => restOf(p.id) === 0)
+    if (zero.length) h += `<section class="sec"><h2>${t.noDebt} · ${zero.length}</h2><ul class="rows">${zero.map(p => row(p, null, t)).join('')}</ul></section>`
+    return h
+  }
+  function totCol(dir, s, t) {
+    const lines = CURS.filter(c => s[c]).map(c => `<p class="tot-amt">${signOf(dir)}${money(s[c], c)}</p>`).join('')
+    return `<div class="tot ${dir}"><p class="tot-h"><span class="dot ${dir}" aria-hidden="true"></span>${t[dir]}</p>${lines || `<p class="tot-none">${t.nothing}</p>`}</div>`
+  }
+  function row(p, dir, t) {
+    const list = dir ? debtsOf(p.id, dir).filter(d => rest(d) > 0) : []
+    const s = dir ? sums(list)[dir] : {}
+    const due = dir ? nearestDue(list) : null
+    const amts = CURS.filter(c => s[c]).map(c => `<span class="amt"><span class="sr-only">${t[dir]}: </span>${signOf(dir)}${money(s[c], c)}</span>`).join('')
+    const sub = dir ? (due ? dueBadge(due, t) : '') : (debtsOf(p.id).length ? t.allClosed : t.historyEmpty)
+    return `<li class="row ${dir || 'zero'}">
+      <button type="button" class="row-main" data-act="open-person" data-pid="${p.id}" data-dir="${dir || ''}">
+        <span class="ava" aria-hidden="true">${esc(initials(nm(p)))}</span>
+        <span class="name">${esc(nm(p))}</span>
+        <span class="amts">${amts}</span>
+        ${sub ? `<span class="sub">${sub}</span>` : ''}
+      </button>
+      <button type="button" class="row-add" data-act="add-for" data-pid="${p.id}" data-dir="${dir || 'they'}" aria-label="${esc(t.addFor(nm(p)))}">${ICON.plus}</button>
+    </li>`
+  }
+
+  /* ── Карточка человека: как сейчас в Debts.tsx, плюс «Закрыть», итоги по валютам и понятные подписи ── */
+  function personView(t) {
+    const p = person(ui.pid)
+    const backBtn = `<button type="button" class="back" data-act="back">${ICON.back}<span>${t.back}</span></button>`
+    if (!p) return `<div class="top">${backBtn}</div>`
+    const all = debtsOf(p.id)
+    const s = sums(all)
+    // Удалить человека — только если у него нет ни одной операции (как в Debts.tsx)
+    let h = `<div class="top">${backBtn}<h1>${esc(nm(p))}</h1>${all.length ? '' : `<button type="button" class="icon-btn danger" data-act="del-person" aria-label="${t.delPerson}">${ICON.trash}</button>`}</div>`
+    const lines = []
+    for (const dir of ['they', 'me']) for (const c of CURS) if (s[dir][c]) lines.push({ dir, c, n: s[dir][c], due: nearestDue(debtsOf(p.id, dir, c)) })
+    h += lines.length ? lines.map(L => bal(L, t)).join('') : `<div class="bal"><div class="bal-in"><p class="bal-dir">${t.allClosed}</p></div></div>`
+    h += `<div class="acts">
+      <button type="button" class="btn btn-2" data-act="add-for" data-pid="${p.id}" data-dir="they">${ICON.plus}<span>${t.gaveBtn}</span></button>
+      <button type="button" class="btn btn-2" data-act="add-for" data-pid="${p.id}" data-dir="me">${ICON.plus}<span>${t.tookBtn}</span></button>
+      <button type="button" class="btn btn-2 wide" data-act="open-report">${t.reportBtn}</button>
+    </div>`
+    const list = ops(p.id)
+    h += `<section class="sec"><h2>${t.history}</h2>${list.length ? `<ul class="txs">${list.map(o => tx(o, t)).join('')}</ul>` : `<p class="note">${t.historyEmpty}</p>`}</section>`
+    return h
+  }
+  function bal(L, t) {
+    const sum = `${fmt(L.n)} ${L.c}`
+    return `<div class="bal ${L.dir}"><div class="bal-in">
+      <div class="bal-top"><p class="bal-dir"><span class="dot ${L.dir}" aria-hidden="true"></span>${t[L.dir]}</p><p class="bal-amt">${signOf(L.dir)}${money(L.n, L.c)}</p></div>
+      ${L.due ? `<p class="bal-due">${dueBadge(L.due, t)}</p>` : ''}
+      <div class="bal-act">
+        <button type="button" class="btn btn-2" data-act="open-partial" data-dir="${L.dir}" data-cur="${L.c}" aria-label="${esc(t.partialAria(sum))}">${t.partial}</button>
+        <button type="button" class="btn btn-main" data-act="close-debt" data-dir="${L.dir}" data-cur="${L.c}" aria-label="${esc(t.closeAria(sum))}">✓ ${t.close}</button>
+      </div></div></div>`
+  }
+  function tx(o, t) {
+    const inc = o.kind === 'taken' || o.kind === 'returned'
+    const label = t[{ given: 'debtGiven', taken: 'debtTaken', returned: 'debtReturned', paid: 'debtPaid' }[o.kind]]
+    const date = new Date(o.date + 'T12:00:00').toLocaleDateString(ui.lang === 'uz' ? 'uz-UZ' : 'ru-RU', { day: '2-digit', month: 'short', year: 'numeric' })
+    const amt = `${inc ? '+' : '−'}${fmt(o.amount)} ${o.cur}`
+    const d = txt(o.desc)
+    return `<li class="tx"><span class="tx-ico ${inc ? 'in' : 'out'}" aria-hidden="true">${inc ? '📥' : '📤'}</span>
+      <span class="tx-main"><span class="tx-label">${label}</span><span class="tx-amt">${amt}</span><span class="tx-meta">${d ? esc(d) + ' · ' : ''}${date}</span></span>
+      <button type="button" class="icon-btn" data-act="edit-op" data-op="${o.id}" aria-label="${esc(`${t.edit}: ${label}, ${amt}`)}">${ICON.edit}</button>
+      <button type="button" class="icon-btn danger" data-act="del-op" data-op="${o.id}" aria-label="${esc(`${t.del}: ${label}, ${amt}`)}">${ICON.trash}</button></li>`
+  }
+
+  /* ── Листы снизу ── */
+  const inv = (m, id) => (m ? ` aria-invalid="true" aria-describedby="${id}"` : '')
+  const errP = (m, id) => (m ? `<p class="err" id="${id}">${esc(m)}</p>` : '')
+  function sheetLayer(t) {
+    const s = ui.sheet
+    if (!s) return ''
+    const p = person(ui.pid)
+    const title = { add: t.newDebt, partial: s.dir === 'they' ? t.partThey : t.partMe, edit: t.editTxTitle, report: `${t.debtReport} ${p ? esc(nm(p)) : ''}`, confirm: s.q }[s.type]
+    const body = { add: addBody, partial: partBody, edit: editBody, report: reportBody, confirm: () => '' }[s.type](t, s)
+    let foot
+    if (s.type === 'confirm') foot = `<div class="two"><button type="button" class="btn btn-2" data-act="close-sheet">${t.cancel}</button><button type="button" class="btn btn-danger" data-act="confirm-yes">${t.del}</button></div>`
+    else if (s.type === 'report') foot = s.done ? `<p class="okmsg" role="status">${t.sent}</p>` : `<button type="button" class="btn btn-main" data-act="send-report"${s.saving ? ' disabled' : ''}>${s.saving ? t.creating : t.createBtn}</button>`
+    else foot = `<button type="button" class="btn btn-main" data-act="save"${s.saving ? ' disabled' : ''}>${s.saving ? t.saving : '✓ ' + t.save}</button>`
+    return `<div class="scrim" data-act="close-sheet"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-head"><h2 id="sheet-title">${title}</h2><button type="button" class="icon-btn" data-act="close-sheet" aria-label="${t.closeSheet}">${ICON.x}</button></div>
+        ${body ? `<div class="sheet-body">${body}</div>` : ''}
+        <div class="sheet-foot">${foot}</div>
+      </div>`
+  }
+  function addBody(t, s) {
+    const f = s.form, e = s.err
+    const match = findPerson(f.name)
+    const hint = f.name.trim() ? (match ? t.exists(nm(match)) : t.newPerson) : ''
+    const chips = db.people.map(p => `<button type="button" class="chip" data-act="pick-name" data-f="name" data-name="${esc(nm(p))}" aria-pressed="${!!match && match.id === p.id}">${esc(nm(p))}</button>`).join('')
+    const dues = [['', t.noDue], [addDays(TODAY, 7), t.week], [addDays(TODAY, 30), t.month]]
+    return `<div class="field"><label for="f-name">${t.personName}</label>
+        <input id="f-name" class="inp" data-f="name" autocomplete="off" value="${esc(f.name)}"${inv(e.name, 'e-name')}>
+        ${errP(e.name, 'e-name')}<p class="hint" id="h-name">${esc(hint)}</p>
+        ${chips ? `<p class="lbl2">${t.pick}</p><div class="chips scroll">${chips}</div>` : ''}
+      </div>
+      <div class="field"><label for="f-amount">${t.amount}</label>
+        <input id="f-amount" class="inp big" type="number" inputmode="decimal" min="0" step="any" data-f="amount" value="${esc(f.amount)}"${inv(e.amount, 'e-amount')}>
+        ${errP(e.amount, 'e-amount')}
+      </div>
+      <div class="field" role="group" aria-labelledby="l-cur"><p class="lbl" id="l-cur">${t.cur}</p>
+        <div class="seg3">${CURS.map(c => `<button type="button" class="opt" data-act="set-cur" data-cur="${c}" aria-pressed="${f.cur === c}">${c}</button>`).join('')}</div>
+      </div>
+      <div class="field" role="group" aria-labelledby="l-dir"><p class="lbl" id="l-dir">${t.dirLabel}</p>
+        <div class="seg2">
+          <button type="button" class="opt they" data-act="set-dir" data-dir="they" aria-pressed="${f.dir === 'they'}">${t.gave}</button>
+          <button type="button" class="opt me" data-act="set-dir" data-dir="me" aria-pressed="${f.dir === 'me'}">${t.took}</button>
+        </div>
+        <p class="hint"><span class="dot ${f.dir}" aria-hidden="true"></span>${f.dir === 'they' ? t.toThey : t.toMe}</p>
+      </div>
+      <div class="field" role="group" aria-labelledby="l-due"><p class="lbl" id="l-due">${t.due}</p>
+        <div class="chips">${dues.map(([v, l]) => `<button type="button" class="chip" data-act="set-due" data-f="due" data-due="${v}" aria-pressed="${f.due === v}">${l}</button>`).join('')}</div>
+        <input id="f-due" class="inp" type="date" data-f="due" min="${TODAY}" value="${esc(f.due)}" aria-labelledby="l-due" style="margin-top:8px">
+      </div>
+      <div class="field"><label for="f-desc">${t.desc}</label>
+        <input id="f-desc" class="inp" data-f="desc" autocomplete="off" value="${esc(f.desc)}">
+      </div>`
+  }
+  function partBody(t, s) {
+    const p = person(ui.pid), f = s.form, e = s.err
+    const r = restOf(p.id, s.dir, s.cur)
+    return `<p class="sub-head">${esc(nm(p))} · ${t.rest(`${fmt(r)} ${s.cur}`)}</p>
+      <div class="field"><label for="f-pamount">${t.amount}</label>
+        <div class="with-cur"><input id="f-pamount" class="inp big" type="number" inputmode="decimal" min="0" step="any" data-f="amount" value="${esc(f.amount)}"${inv(e.amount, 'e-pamount')}><span class="cur-tag">${s.cur}</span></div>
+        ${errP(e.amount, 'e-pamount')}
+        <div class="chips">${[25, 50, 75, 100].map(x => `<button type="button" class="chip" data-act="pct" data-f="amount" data-pct="${x}">${x}%</button>`).join('')}</div>
+        <p class="hint" id="h-after">${esc(afterText(t, s))}</p>
+      </div>
+      <div class="field"><label for="f-pdesc">${t.desc}</label><input id="f-pdesc" class="inp" data-f="desc" autocomplete="off" value="${esc(f.desc)}"></div>`
+  }
+  function afterText(t, s) {
+    const r = restOf(ui.pid, s.dir, s.cur), a = Number(s.form.amount)
+    return a > 0 && a <= r ? t.after(`${fmt(round2(r - a))} ${s.cur}`) : ''
+  }
+  function editBody(t, s) {
+    const f = s.form, e = s.err
+    return `<div class="field"><label for="f-eamount">${t.amount}</label>
+        <div class="with-cur"><input id="f-eamount" class="inp big" type="number" inputmode="decimal" min="0" step="any" data-f="amount" value="${esc(f.amount)}"${inv(e.amount, 'e-eamount')}><span class="cur-tag">${s.cur}</span></div>
+        ${errP(e.amount, 'e-eamount')}</div>
+      <div class="field"><label for="f-edesc">${t.desc}</label><input id="f-edesc" class="inp" data-f="desc" autocomplete="off" value="${esc(f.desc)}"></div>
+      <div class="field"><label for="f-edate">${t.opDate}</label><input id="f-edate" class="inp" type="date" data-f="date" value="${esc(f.date)}"></div>`
+  }
+  function reportBody(t) {
+    const p = person(ui.pid)
+    return `<div class="card"><p><b>👤 ${esc(nm(p))}</b></p><p class="meta">${t.txCount(ops(p.id).length)}</p></div>`
+  }
+
+  /* ── Макет бота: карточка возврата (F4) — новая; карточка долга и кнопки — как в коде ── */
+  function chatView(t) {
+    const c = ui.chat
+    let text, card
+    if (ui.view === 'bot-return') {
+      const a = esc(nm(person('aziz')))
+      text = t.vRet
+      card = c.stage === 'saved'
+        ? `✅ <b>${t.retSaved}</b>\n\n👤 ${t.from}: <b>${a}</b>\n💰 <b>${fmtBot(50000)} UZS</b>\n📌 ${t.leftNow}: <b>${fmtBot(restOf('aziz', 'they', 'UZS'))} UZS</b>`
+        : `🤝 <b>${t.retTitle}</b>\n\n👤 ${t.from}: <b>${a}</b>\n💰 ${t.sum}: <b>${fmtBot(50000)} UZS</b>\n📉 ${t.leftAfter}: <b>${fmtBot(c.before - 50000)} UZS</b>`
+    } else {
+      const j = esc(nm(person('jasur')))
+      text = t.vDebt
+      // Тексты — как в core/ai/parser.py:282–292 и bot/handlers/debts.py:63–68 (только русский)
+      card = c.stage === 'saved'
+        ? `✅ Долг записан! (ID: #57)\n\n👤 Мне должен: <b>${j}</b>\n💰 <b>${fmtBot(300000)} UZS</b>\n📅 Срок: 27.12.2026`
+        : `🤝 <b>Долг распознан:</b>\n\n👤 Мне должен: <b>${j}</b>\n💰 Сумма: <b>${fmtBot(300000)} UZS</b>\n📅 Срок: 2026-12-27`
+    }
+    if (c.stage === 'cancelled') card = t.cancelled
+    const kb = c.stage === 'ask' || c.stage === 'edit'
+      ? `<div class="kb"><button type="button" data-act="bot-save">✅ Записать</button><button type="button" data-act="bot-edit">✏️ Изменить</button><button type="button" data-act="bot-cancel">❌ Отмена</button></div>` : ''
+    return `<div class="chat">
+      <div class="chat-head"><span class="bot-ava" aria-hidden="true">FA</span><span><span class="chat-title">Finance AI Bot</span><span class="chat-sub">${t.botSub}</span></span></div>
+      <div class="msgs">
+        <p class="mock-note">${t.mockNote}</p>
+        <div class="msg out"><span aria-hidden="true">🎤 ▂▅▇▅▃▆▂▅▃ </span>${t.voice} · 0:04<em class="transcript">«${esc(text)}»</em><span class="time">10:24</span></div>
+        <div class="msg in">${card}<span class="time">10:24</span></div>
+        ${kb}${c.stage === 'edit' ? `<p class="mock-note">${t.editNote}</p>` : ''}
+      </div>
+      <div class="reply-kb"><button type="button" class="btn btn-2" data-act="bot-open-app">📱 Открыть приложение</button><button type="button" class="btn btn-2" disabled>❓ Помощь</button></div>
+    </div>`
+  }
+
+  /* ── Отрисовка ── */
+  function view() {
+    const t = S[ui.lang]
+    if (ui.view === 'bot-return' || ui.view === 'bot-debt') return chatView(t)
+    const isList = ui.view !== 'person'
+    const bar = isList && ui.view !== 'loading' && ui.view !== 'error'
+      ? `<div class="bar"><button type="button" class="btn btn-main" data-act="open-add">${ICON.plus}<span>${t.newDebt}</span></button></div>` : ''
+    const toast = ui.toast ? `<div class="toast${bar ? '' : ' low'}"><span>${esc(ui.toast.text)}</span>${ui.toast.undo ? `<button type="button" class="btn btn-ghost" data-act="undo">${t.undo}</button>` : ''}</div>` : ''
+    return `<div class="app"${ui.sheet ? ' inert' : ''}><div class="screen${bar ? '' : ' no-bar'}">${isList ? listView(t) : personView(t)}</div>${bar}</div>${sheetLayer(t)}${toast}`
+  }
+  const keyOf = el => (el && el.dataset ? el.id || ['act', 'pid', 'dir', 'cur', 'op', 'name', 'due', 'pct'].map(k => el.dataset[k] || '').join('|') : null)
+  function render() {
+    const prev = phone.contains(document.activeElement) ? keyOf(document.activeElement) : null
+    phone.innerHTML = view()
+    const want = ui.focus
+    ui.focus = null
+    const target = want ? phone.querySelector(want) : prev ? [...phone.querySelectorAll('button, input')].find(el => keyOf(el) === prev) : null
+    if (target) target.focus()
+    panel(); states(); checkDone()
+  }
+
+  /* ── Адрес состояния (#state=…) ── */
+  function setHash(p) {
+    const q = new URLSearchParams()
+    for (const k of ['state', 'person', 'dir', 'cur']) if (p[k]) q.set(k, p[k])
+    if (ui.theme !== 'dark') q.set('theme', ui.theme)
+    if (ui.lang !== 'ru') q.set('lang', ui.lang)
+    if (frameless) q.set('frame', '0')
+    const s = '#' + q.toString()
+    lastHash = s
+    if (location.hash !== s) location.hash = s
+  }
+  function syncHash() {
+    const s = ui.sheet
+    if (ui.view === 'person') setHash(s && s.type === 'partial' ? { state: 'partial', person: ui.pid, dir: s.dir, cur: s.cur } : { state: 'person', person: ui.pid })
+    else if (s && s.type === 'add') setHash({ state: 'add' })
+    else setHash({ state: ui.view === 'list' && !db.people.length ? 'empty' : ui.view })
+  }
+  function go(p) {
+    ui.view = p.state === 'person' ? 'person' : 'list'
+    if (p.person) ui.pid = p.person
+    ui.sheet = null
+    setHash(p)
+    render()
+  }
+  function themeLang() {
+    const root = document.documentElement
+    root.dataset.theme = ui.theme
+    root.lang = ui.lang === 'uz' ? 'uz-Latn' : 'ru'
+    document.body.classList.toggle('frameless', frameless)
+    for (const b of document.querySelectorAll('[data-theme-btn]')) b.setAttribute('aria-pressed', String(b.dataset.themeBtn === ui.theme))
+    for (const b of document.querySelectorAll('[data-lang-btn]')) b.setAttribute('aria-pressed', String(b.dataset.langBtn === ui.lang))
+  }
+  const emptyForm = (name, dir) => ({ name, amount: '', cur: 'UZS', dir, due: '', desc: '' })
+  function apply() {
+    const h = new URLSearchParams(location.hash.slice(1))
+    ui.theme = h.get('theme') === 'light' ? 'light' : 'dark'
+    ui.lang = h.get('lang') === 'uz' ? 'uz' : 'ru'
+    frameless = h.get('frame') === '0'
+    themeLang()
+    const st = h.get('state') || 'list'
+    const dir = h.get('dir') === 'me' ? 'me' : 'they'
+    const cur = CURS.includes(h.get('cur')) ? h.get('cur') : 'UZS'
+    const needPerson = def => { const id = h.get('person') || def; if (!person(id)) reset(); return person(id) ? id : def }
+    ui.sheet = null; ui.toast = null; ui.chat = null
+    switch (st) {
+      case 'empty': clearAll(); ui.view = 'list'; break
+      case 'loading': case 'error': ui.view = st; break
+      case 'add': {
+        if (!db.people.length) reset()
+        ui.view = 'list'
+        const p = person(h.get('person'))
+        ui.sheet = { type: 'add', err: {}, form: emptyForm(p ? nm(p) : '', dir) }
+        ui.focus = p ? '#f-amount' : '#f-name'
+        break
+      }
+      case 'person': ui.view = 'person'; ui.pid = needPerson('timur'); break
+      case 'partial':
+        ui.view = 'person'; ui.pid = needPerson('aziz')
+        ui.sheet = { type: 'partial', dir, cur, err: {}, form: { amount: '', desc: '' } }
+        ui.focus = '#f-pamount'
+        break
+      case 'closed': reset(); ui.view = 'person'; ui.pid = needPerson('aziz'); closeDebt(dir, cur, true); break
+      case 'bot-return': case 'bot-debt': reset(); botStart(st); break
+      default: if (!db.people.length) reset(); ui.view = 'list'
+    }
+    render()
+  }
+  function onHash() { if (location.hash !== lastHash) { lastHash = location.hash; apply() } }
+
+  /* ── Действия ── */
+  function openSheet(s, focusSel) {
+    ui.sheet = Object.assign({ err: {}, saving: false, opener: keyOf(document.activeElement) }, s)
+    ui.focus = focusSel || '.sheet .icon-btn'
+    if (ui.sc) ui.sc.fields = new Set()
+    render()
+  }
+  function closeSheet() {
+    const opener = ui.sheet && ui.sheet.opener
+    ui.sheet = null
+    render()
+    const el = opener && [...phone.querySelectorAll('button')].find(b => keyOf(b) === opener)
+    if (el) el.focus()
+  }
+  function showToast(text, undo, sticky) {
+    const id = uid('t')
+    ui.toast = { id, text, undo }
+    live.textContent = text
+    if (!sticky) setTimeout(() => { if (ui.toast && ui.toast.id === id) { ui.toast = null; const el = phone.querySelector('.toast'); if (el) el.remove() } }, 6000)
+  }
+  function closeDebt(dir, cur, sticky) {
+    const r = restOf(ui.pid, dir, cur)
+    const ids = pay(ui.pid, dir, cur, r, TODAY)
+    if (ids) showToast(S[ui.lang].closed(`${fmt(r)} ${cur}`), () => unpay(ids), sticky)
+  }
+  function botStart(kind) {
+    ui.view = kind
+    ui.chat = { stage: 'ask', before: restOf('aziz', 'they', 'UZS') }
+  }
+  function validate(s, t, a) {
+    const e = {}
+    if (s.type === 'add' && !s.form.name.trim()) e.name = t.errName
+    if (!(a > 0)) e.amount = t.errAmount
+    else if (s.type === 'partial') { const r = restOf(ui.pid, s.dir, s.cur); if (a > r) e.amount = t.tooMuch(`${fmt(r)} ${s.cur}`) }
+    else if (s.type === 'edit') {
+      const o = opById(s.op)
+      if (o.kind === 'debt' && a < paid(o.d)) e.amount = t.tooSmall(`${fmt(paid(o.d))} ${s.cur}`)
+      if (o.kind === 'pay' && a > round2(rest(o.d) + o.p.amount)) e.amount = t.overRest(`${fmt(round2(rest(o.d) + o.p.amount))} ${s.cur}`)
+    }
+    return e
+  }
+  function save() {
+    const s = ui.sheet, t = S[ui.lang], f = s.form
+    const a = round2(Number(String(f.amount).replace(',', '.')))
+    s.err = validate(s, t, a)
+    if (s.err.name || s.err.amount) { ui.focus = s.err.name ? '#f-name' : '.sheet input[data-f="amount"]'; render(); return }
+    s.saving = true
+    render()
+    setTimeout(() => {   // имитация запроса к серверу
+      if (ui.sheet !== s) return
+      ui.sheet = null
+      if (s.type === 'add') { addDebt(Object.assign({}, f, { amount: a })); showToast(t.saved) }
+      else if (s.type === 'partial') { const ids = pay(ui.pid, s.dir, s.cur, a, TODAY, f.desc.trim()); showToast(`${t.saved}: ${fmt(a)} ${s.cur}`, () => unpay(ids)) }
+      else {
+        const o = opById(s.op)
+        if (o.kind === 'debt') Object.assign(o.d, { amount: a, date: f.date || o.d.date, desc: f.desc.trim() || null })
+        else Object.assign(o.p, { amount: a, date: f.date || o.p.date, desc: f.desc.trim() || null })
+        showToast(t.saved)
+      }
+      syncHash()
+      render()
+    }, 400)
+  }
+  const A = {
+    'open-add': () => openSheet({ type: 'add', form: emptyForm('', 'they') }, '#f-name'),
+    'add-for': el => openSheet({ type: 'add', form: emptyForm(nm(person(el.dataset.pid)), el.dataset.dir === 'me' ? 'me' : 'they') }, '#f-amount'),
+    'open-person': el => go({ state: 'person', person: el.dataset.pid }),
+    'back': () => go({ state: 'list' }),
+    'retry': () => { ui.view = 'loading'; render(); setTimeout(() => go({ state: 'list' }), 700) },
+    'pick-name': el => { ui.sheet.form.name = el.dataset.name; ui.sheet.err.name = null; ui.focus = '#f-amount'; render() },
+    'set-cur': el => { ui.sheet.form.cur = el.dataset.cur; render() },
+    'set-dir': el => { ui.sheet.form.dir = el.dataset.dir; render() },
+    'set-due': el => { ui.sheet.form.due = el.dataset.due; render() },
+    'pct': el => {
+      const s = ui.sheet
+      s.form.amount = String(round2(restOf(ui.pid, s.dir, s.cur) * Number(el.dataset.pct) / 100))
+      s.err.amount = null
+      render()
+    },
+    'save': () => save(),
+    'close-sheet': () => closeSheet(),
+    'close-debt': el => { closeDebt(el.dataset.dir, el.dataset.cur, false); render() },
+    'undo': () => { if (ui.toast && ui.toast.undo) ui.toast.undo(); ui.toast = null; live.textContent = ''; syncHash(); render() },
+    'open-partial': el => openSheet({ type: 'partial', dir: el.dataset.dir, cur: el.dataset.cur, form: { amount: '', desc: '' } }, '#f-pamount'),
+    'edit-op': el => {
+      const o = opById(el.dataset.op)
+      const src = o.kind === 'debt' ? o.d : o.p
+      openSheet({ type: 'edit', op: el.dataset.op, cur: o.d.cur, form: { amount: String(src.amount), desc: txt(src.desc), date: src.date } }, '#f-eamount')
+    },
+    'del-op': el => openSheet({ type: 'confirm', q: S[ui.lang].delTxQ, yes: () => delOp(el.dataset.op) }),
+    'del-person': () => openSheet({ type: 'confirm', q: S[ui.lang].delPersonQ, yes: () => { db.people = db.people.filter(p => p.id !== ui.pid); ui.view = 'list'; syncHash() } }),
+    'confirm-yes': () => { const yes = ui.sheet.yes; ui.sheet = null; yes(); render() },
+    'open-report': () => openSheet({ type: 'report' }),
+    'send-report': () => {
+      const s = ui.sheet
+      s.saving = true
+      render()
+      setTimeout(() => { if (ui.sheet === s) { s.saving = false; s.done = true; render() } }, 600)
+    },
+    'bot-save': () => {
+      if (ui.view === 'bot-return') pay('aziz', 'they', 'UZS', 50000, TODAY)
+      else addDebt({ name: nm(person('jasur')), amount: 300000, cur: 'UZS', dir: 'they', due: '2026-12-27', desc: '' })
+      ui.chat.stage = 'saved'
+      render()
+    },
+    'bot-edit': () => { ui.chat.stage = 'edit'; render() },
+    'bot-cancel': () => { ui.chat.stage = 'cancelled'; render() },
+    // Бот открывает приложение на главной; шаг «вкладка «Долги»» считаем отдельно (README)
+    'bot-open-app': () => { if (ui.sc && !ui.sc.done) ui.sc.steps++; ui.chat = null; go({ state: 'list' }) },
+  }
+
+  phone.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]')
+    if (!el || el.disabled || !A[el.dataset.act]) return
+    A[el.dataset.act](el)
+  })
+  phone.addEventListener('input', e => {
+    const el = e.target, f = el.dataset.f, s = ui.sheet
+    if (!f || !s) return
+    s.form[f] = el.value
+    if (s.err[f]) { s.err[f] = null; el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); const m = el.closest('.field').querySelector('.err'); if (m) m.remove() }
+    const t = S[ui.lang]
+    if (f === 'name') {
+      const m = findPerson(el.value)
+      document.getElementById('h-name').textContent = el.value.trim() ? (m ? t.exists(nm(m)) : t.newPerson) : ''
+      for (const c of phone.querySelectorAll('[data-act="pick-name"]')) c.setAttribute('aria-pressed', String(!!m && c.dataset.name === nm(m)))
+    }
+    if (f === 'due') for (const c of phone.querySelectorAll('[data-act="set-due"]')) c.setAttribute('aria-pressed', String(c.dataset.due === el.value))
+    if (f === 'amount' && s.type === 'partial') document.getElementById('h-after').textContent = afterText(t, s)
+  })
+  phone.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.sheet) { e.preventDefault(); closeSheet() } })
+
+  /* ── Сценарии С1–С5: счёт шагов по определению PRD 0.1 ──
+     Шаг — нажатие, отправленное сообщение или заполненное поле. Нажатие на кнопку внутри «телефона» — +1;
+     поле — +1 один раз, даже если его заполняли чипом (data-f) или правили. */
+  const mine = d => d.mine
+  const SC = {
+    c1new: { name: 'С1. Дать в долг новому человеку 200 000 сум', entry: 2, goal: 6, now: '9',
+      steps: ['«Новый долг»', 'Имя — любое новое', 'Сумма 200 000', '«Сохранить»'],
+      done: () => db.debts.some(d => mine(d) && d.dir === 'they' && d.cur === 'UZS' && (person(d.p) || {}).mine) },
+    c1known: { name: 'С1. Дать в долг знакомому (Азиз)', entry: 2, goal: 5, now: '6',
+      steps: ['«＋» в строке Азиза', 'Сумма 200 000', '«Сохранить»'],
+      done: () => db.debts.some(d => mine(d) && d.p === 'aziz' && d.dir === 'they') },
+    c2: { name: 'С2. Взять в долг 50 $', entry: 2, goal: null, now: 'ошибка: Mini App пишет только сумы',
+      steps: ['«Новый долг»', 'Имя', 'Сумма 50', 'Валюта USD', '«Я взял»', '«Сохранить»'],
+      check: 'Доллары — отдельной строкой в «Я должен», сумы не изменились. Итоги бота и главной — по макету, проверит автотест фазы 4.',
+      done: () => db.debts.some(d => mine(d) && d.dir === 'me' && d.cur === 'USD') },
+    c3: { name: 'С3. Частичный возврат голосом в боте', entry: 1, start: 'bot-return', goal: null, now: 'ошибка: возврат записан доходом',
+      steps: ['Голосовое уже в чате — это шаг 1', '«✅ Записать» в карточке возврата'],
+      check: 'Долг Азиза — 150 000 UZS: откройте «📱 Открыть приложение» и проверьте. Что бот разберёт возврат — по макету, проверит автотест фазы 4.',
+      done: () => restOf('aziz', 'they', 'UZS') === 150000 },
+    c4: { name: 'С4. Долг голосом в боте → в Mini App', entry: 1, start: 'bot-debt', goal: null, now: 'ошибка: в Mini App «0, все закрыты»',
+      steps: ['Голосовое уже в чате — это шаг 1', '«✅ Записать»', '«📱 Открыть приложение» (+1 — вкладка «Долги»)', 'Жасур — в «Мне должны»'],
+      check: 'В прототипе бот и Mini App — одни данные; в приложении это даст «одна правда» (F1), проверит автотест фазы 4.',
+      done: () => ui.view === 'list' && db.debts.some(d => mine(d) && d.p === 'jasur' && d.cur === 'UZS') },
+    c5: { name: 'С5. Итоги «кто кому сколько должен»', entry: 2, goal: null, now: 'ошибка: три разных итога',
+      steps: ['Итоги по каждой валюте — вверху списка'],
+      check: 'Бот и главная в прототипе не нарисованы: совпадение итогов проверит автотест фазы 4.',
+      done: () => true },
+    full: { name: 'Полный возврат (Азиз)', entry: 2, goal: 4, now: '6',
+      steps: ['Строка Азиза', '«Закрыть» у суммы в UZS'],
+      done: () => restOf('aziz', 'they', 'UZS') === 0 },
+    part: { name: 'Частичный возврат в Mini App (Азиз)', entry: 2, goal: null, now: '6',
+      steps: ['Строка Азиза', '«Частично»', 'Сумма или 50%', '«Сохранить»'],
+      done: () => { const r = restOf('aziz', 'they', 'UZS'); return r > 0 && r < 200000 } },
+  }
+  function startScenario(id) {
+    reset(); ui.toast = null; ui.sheet = null; ui.chat = null
+    const sc = SC[id]
+    ui.sc = sc ? { id, steps: sc.entry, fields: new Set(), done: false } : null
+    if (sc && sc.start) { botStart(sc.start); setHash({ state: sc.start }); render() }
+    else go({ state: 'list' })
+  }
+  const bump = () => { const b = document.getElementById('sc-steps'); if (b) b.textContent = ui.sc.steps }
+  function markField(f) { if (!ui.sc.fields.has(f)) { ui.sc.fields.add(f); ui.sc.steps++; bump() } }
+  phone.addEventListener('click', e => {   // перехват до обработчика: считаем шаг до перерисовки
+    if (!ui.sc || ui.sc.done) return
+    const el = e.target.closest('button')
+    if (!el || el.disabled) return
+    if (el.dataset.f) markField(el.dataset.f)
+    else { ui.sc.steps++; bump() }
+  }, true)
+  phone.addEventListener('change', e => { if (ui.sc && !ui.sc.done && e.target.dataset.f) markField(e.target.dataset.f) }, true)
+  function checkDone() { if (ui.sc && !ui.sc.done && SC[ui.sc.id].done()) { ui.sc.done = true; panel() } }
+
+  function panel() {
+    const el = document.getElementById('scenario')
+    const sc = ui.sc && SC[ui.sc.id]
+    if (!sc) {
+      el.innerHTML = '<h2>Сценарии и шаги</h2><p>Выберите сценарий вверху — прототип посчитает шаги. Шаг — нажатие, отправленное сообщение или заполненное поле; ошибка — неверный или пропавший итог, падение или тупик (PRD 0.1).</p><p class="muted">Все имена, суммы и даты вымышленные. «Сегодня» в прототипе — 20.12.2026. Данные живут только в памяти: «Сбросить» или перезагрузка возвращают исходные.</p>'
+      return
+    }
+    const entry = sc.start ? '+1 уже учтён: голосовое сообщение в чате.' : '+2 уже учтены: открыть приложение из бота и вкладку «Долги» — их прототип не рисует.'
+    const verdict = ui.sc.done
+      ? `<p class="ok" role="status">Готово за ${ui.sc.steps} ${plural(ui.sc.steps, 'шаг', 'шага', 'шагов')}.${sc.goal ? (ui.sc.steps <= sc.goal ? ' Цель достигнута.' : ' Больше цели.') : ''}${sc.check ? ' ' + sc.check : ''}</p>` : ''
+    el.innerHTML = `<h2>${sc.name}</h2><ol>${sc.steps.map(s => `<li>${s}</li>`).join('')}</ol><p class="muted">${entry}</p>
+      <div class="count"><span>Шаги: <b id="sc-steps">${ui.sc.steps}</b></span><span>Цель: ${sc.goal || '—'}</span><span>Сейчас: ${sc.now}</span></div>${verdict}`
+  }
+  const STATES = [['list', 'Список'], ['empty', 'Пусто'], ['loading', 'Загрузка'], ['error', 'Ошибка'], ['add', 'Новый долг'],
+    ['person&person=timur', 'Карточка'], ['partial&person=aziz&cur=UZS', 'Частичный возврат'], ['closed&person=aziz&cur=UZS', 'Закрыт'],
+    ['bot-return', 'Бот: возврат'], ['bot-debt', 'Бот: долг']]
+  function states() {
+    const extra = (ui.theme !== 'dark' ? '&theme=' + ui.theme : '') + (ui.lang !== 'ru' ? '&lang=' + ui.lang : '')
+    document.getElementById('states').innerHTML = 'Состояния: ' + STATES.map(([s, l]) => `<a href="#state=${s.replace(/&/g, '&amp;')}${extra.replace(/&/g, '&amp;')}">${l}</a>`).join(' · ')
+  }
+
+  /* ── Панель: тема, язык, сценарий, сброс ── */
+  document.getElementById('controls').addEventListener('click', e => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.themeBtn) ui.theme = b.dataset.themeBtn
+    else if (b.dataset.langBtn) ui.lang = b.dataset.langBtn
+    else if (b.id === 'reset') { scSelect.value = ''; startScenario(''); return }
+    else return
+    themeLang(); syncHash(); render()
+  })
+  scSelect.addEventListener('change', () => startScenario(scSelect.value))
+  addEventListener('hashchange', onHash)
+
+  /* ── Самопроверка: #selftest=1 — результат вверху страницы ── */
+  function selfTest() {
+    const bad = []
+    const ok = (c, m) => { if (!c) bad.push(m) }
+    const ru = n => plural(n, 'день', 'дня', 'дней')
+    ok(ru(1) === 'день' && ru(3) === 'дня' && ru(5) === 'дней' && ru(11) === 'дней' && ru(21) === 'день' && ru(112) === 'дней', 'plural')
+    ok(fmt(200000).replace(/\s/g, ' ') === '200 000' && fmt(12.5) === '12,5', 'fmt')
+    ok(fmtBot(50000) === '50,000', 'fmtBot')
+    ok(S.ru.txCount(2) === '2 операции' && S.ru.txCount(5) === '5 операций', 'txCount')
+    ok(days('2026-12-18') === -2 && days('2026-12-23') === 3 && addDays(TODAY, 7) === '2026-12-27', 'days')
+    reset()
+    ok(restOf('aziz', 'they', 'UZS') === 200000 && restOf('timur', 'they', 'UZS') === 1500000 && restOf('jasur') === 0, 'rest')
+    ok(pay('aziz', 'they', 'UZS', 250000, TODAY) === null, 'overpay')
+    ok(pay('aziz', 'they', 'UZS', 50000, TODAY) !== null && restOf('aziz', 'they', 'UZS') === 150000, 'partial')
+    reset()
+    db.debts.push({ id: 'dx', p: 'aziz', dir: 'they', cur: 'UZS', amount: 100000, due: null, date: '2026-12-10', desc: null })
+    pay('aziz', 'they', 'UZS', 250000, TODAY)
+    ok(rest(db.debts.find(d => d.id === 'd1')) === 0 && rest(db.debts.find(d => d.id === 'dx')) === 50000, 'fifo')
+    const s = sums(db.debts)
+    ok(s.they.UZS === 1550000 && s.they.USD === 100 && s.me.USD === 50 && s.me.RUB === 2000, 'sums')
+    reset()
+    return bad
+  }
+
+  reset()
+  if (/(^|[#&])selftest=1(&|$)/.test(location.hash)) {
+    const bad = selfTest()
+    const out = document.getElementById('selftest')
+    out.hidden = false
+    out.textContent = bad.length ? 'Самопроверка: ошибки — ' + bad.join(', ') : 'Самопроверка: OK'
+  }
+  lastHash = location.hash
+  apply()
+})()
+</script>
+</body>
+</html>
