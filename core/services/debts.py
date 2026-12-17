@@ -8,6 +8,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal, Optional, get_args
 
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.utils.tz import now_tashkent
@@ -60,6 +61,25 @@ def _checked_amount(direction, person_name, amount, currency) -> Decimal:
     return _amount(amount)
 
 
+def _status(amount: Decimal, repaid: Decimal) -> str:
+    """active — ничего не возвращено, partial — часть, closed — всё."""
+    if repaid <= 0:
+        return DebtStatus.ACTIVE.value
+    return DebtStatus.CLOSED.value if repaid >= amount else DebtStatus.PARTIAL.value
+
+
+async def _repaid(session: AsyncSession, debt_ids: list[int]) -> dict[int, Decimal]:
+    """Сколько возвращено по каждому долгу: связи repayment у активных операций и связи legacy."""
+    rows = await session.execute(
+        select(DebtLink.debt_id, func.sum(DebtLink.amount))
+        .outerjoin(Transaction, Transaction.id == DebtLink.transaction_id)
+        .where(DebtLink.debt_id.in_(debt_ids),
+               or_(DebtLink.role == DebtLinkRole.LEGACY.value,
+                   and_(DebtLink.role == DebtLinkRole.REPAYMENT.value, Transaction.is_active.is_(True))))
+        .group_by(DebtLink.debt_id))
+    return {**dict.fromkeys(debt_ids, Decimal(0)), **dict(rows.tuples().all())}
+
+
 def _operation(role: DebtLinkRole, *, user_id: int, direction: str, person_name: str,
                amount: Decimal, currency: str, description: Optional[str]) -> Transaction:
     tx_type, source, category = _OPERATIONS[(role, direction)]
@@ -89,3 +109,50 @@ async def issue_debt(session: AsyncSession, *, user_id: int, direction: str, per
         await session.rollback()
         raise
     return debt
+
+
+async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, person_name: str, amount,
+                      currency: str, description: Optional[str] = None) -> Transaction:
+    """Возврат части: одна операция, разложенная по открытым долгам человека в этой валюте и направлении.
+
+    Сначала самые старые по дате записи, при равной дате — по номеру (F13; ДОПУЩЕНИЕ, вопрос 24), каждому
+    долгу не больше остатка. Больше общего остатка — отказ (ДОПУЩЕНИЕ, вопрос 28). Человек — точное
+    person_name, как в DebtRepository.get_by_person.
+    """
+    amount = _checked_amount(direction, person_name, amount, currency)
+    try:
+        # Блокировка в порядке погашения: одновременный возврат ждёт и потом видит новый остаток.
+        debts = (await session.scalars(
+            select(Debt)
+            .where(Debt.user_id == user_id, Debt.direction == direction, Debt.person_name == person_name,
+                   Debt.currency == currency, Debt.is_active.is_(True),
+                   Debt.status.in_((DebtStatus.ACTIVE.value, DebtStatus.PARTIAL.value)))
+            .order_by(Debt.created_at, Debt.id)
+            .with_for_update()
+            .execution_options(populate_existing=True))).all()
+        repaid = await _repaid(session, [debt.id for debt in debts])
+        parts, left = [], amount
+        for debt in debts:
+            part = min(left, debt.amount - repaid[debt.id])
+            if part > 0:
+                parts.append((debt, part))
+                left -= part
+        if left > 0:
+            raise DebtServiceError(f"Возврат больше остатка: осталось {amount - left} {currency}")
+
+        operation = _operation(DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction,
+                               person_name=person_name, amount=amount, currency=currency, description=description)
+        session.add(operation)
+        await session.flush()
+        session.add_all([DebtLink(debt_id=debt.id, transaction_id=operation.id, role=DebtLinkRole.REPAYMENT.value,
+                                  amount=part) for debt, part in parts])
+        await session.flush()
+        repaid = await _repaid(session, [debt.id for debt, _ in parts])
+        for debt, _ in parts:
+            debt.paid_amount = repaid[debt.id]
+            debt.status = _status(debt.amount, repaid[debt.id])
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+    return operation
