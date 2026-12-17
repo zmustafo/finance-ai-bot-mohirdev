@@ -408,3 +408,23 @@ async def test_issue_edited_away_from_its_debt_does_not_double_it(v090_db_url, v
         totals = await service.debt_totals(session, user_id=A)
     assert totals[("they_owe", "UZS")] == EXPECTED_TOTALS[A][("they_owe", "UZS")] + D(120000)
     assert f"у человека есть долг №{debt_id} без найденной выдачи — документ не создан, чтобы не удвоить долг" in out
+
+
+@pytest.mark.anyio
+async def test_deleted_person_record_does_not_take_mini_app_returns(v090_db_url, v090_engine):
+    """Находка независимой проверки, «высокая». Защищает «возвраты человека — по документам вида 5» (раздел 3):
+    в v0.9.0 «удалить человека» (DELETE /api/debts/persons/{имя}) скрывает его запись вида 4 — «мне должны»,
+    сумма 0, UZS, — а «Новый человек» потом создаёт её снова. Скрытая запись ничего не гасила, но подходила
+    к возвратам Бекзода по имени, направлению и валюте: они уходили в «операции к удалённым долгам», а его
+    документы вида 5 оставались непогашенными — остаток вырос бы на 450 000."""
+    async with v090_engine.begin() as conn:
+        await conn.execute(Debt.__table__.insert().values(
+            user_id=A, direction="they_owe", person_name="Бекзод", amount=D(0), currency="UZS", status="closed",
+            is_active=False, created_at=V090_T0))
+
+    out = await migrate.run(v090_db_url, apply=True)
+
+    assert await links(v090_engine) == EXPECTED_LINKS
+    async with AsyncSession(v090_engine) as session:
+        assert await service.debt_totals(session, user_id=A) == EXPECTED_TOTALS[A]
+    assert section(out, "Операции к удалённым долгам") == DRY_RUN_REPORT["Операции к удалённым долгам"]

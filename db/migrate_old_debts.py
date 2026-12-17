@@ -142,7 +142,9 @@ def _link_repayments(plan: Plan, debts: list[Row], free: list[Row], covered: dic
     """Виды 2 и 7: возврат связывается с долгом человека, у которого paid_amount ещё не покрыт связями, — не больше
     непокрытой части; остаток возврата — переплата, без связи. Сначала возвраты бота: они точно вошли в paid_amount.
     Бот гасил самый новый открытый долг человека — из нескольких подходящих берётся он; возврат с person_name
-    к нескольким долгам неоднозначен, ни к одному — идёт в документы вида 5. Возвращает свободные операции."""
+    к нескольким долгам неоднозначен, ни к одному — идёт в документы вида 5. Удалённый долг забирает возврат
+    в отчёт по тому же правилу: по нему погашено больше, чем покрыто связями, — иначе возврат его не гасил
+    (так у скрытой записи человека вида 4 с суммой 0). Возвращает свободные операции."""
     returns = sorted((op for op in free if KIND[op.source][0] == REPAYMENT),
                      key=lambda op: (op.person_name is not None, op.created_at, op.id))
     taken = set()
@@ -157,7 +159,8 @@ def _link_repayments(plan: Plan, debts: list[Row], free: list[Row], covered: dic
             covered[fit[0].id] += part
         elif fit:
             plan.notes[("operation", op.id)] = f"неоднозначно: подходит к долгам {_numbers(fit)}"
-        elif gone := [debt for debt in debts if not debt.is_active and _return_fits(debt, op)]:
+        elif gone := [debt for debt in debts
+                      if not debt.is_active and _paid(debt) > covered[debt.id] and _return_fits(debt, op)]:
             plan.deleted[op.id] = [debt.id for debt in gone]
         elif op.person_name is None:
             plan.notes[("operation", op.id)] = "долг, который гасил этот возврат, не найден"
