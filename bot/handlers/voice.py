@@ -60,7 +60,8 @@ async def handle_voice_message(message: Message, state: FSMContext):
             _stt(audio, "uz-UZ"),
             _stt(audio, "ru-RU"),
         )
-        logger.info(f"STT uz='{uz}' ru='{ru}'")
+        # текст пользователя в журнал не пишем — только длину результатов
+        logger.info("STT: uz=%d ru=%d chars", len(uz), len(ru))
 
         if not uz and not ru:
             await message.answer("🎤 Не смог разобрать. Говори чётче или напиши текстом 👇")

@@ -220,7 +220,10 @@ async def security_middleware(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request, exc: RequestValidationError):
-    logging.error("422 on %s %s — %s", request.method, request.url.path, exc.errors())
+    # Без введённых значений (input) и без пути запроса: в них бывает текст пользователя
+    route = getattr(request.scope.get("route"), "path", "?")
+    errors = [(e.get("loc"), e.get("type")) for e in exc.errors()]
+    logging.error("422 on %s %s — %s", request.method, route, errors)
     return JSONResponse(status_code=422, content={"detail": exc.errors()})
 
 

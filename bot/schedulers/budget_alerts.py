@@ -62,7 +62,7 @@ async def check_budget_alerts(bot: Bot) -> None:
                             f"📊 Использовано: <b>{pct:.0f}%</b>"
                         ))
                         await budget_repo.update_alert_flag(budget.id, 100, month_str)
-                        logger.info("Sent 100%% budget alert to user %d for category %s", user_id, budget.category)
+                        logger.info("Sent 100%% budget alert to user %d for budget %d", user_id, budget.id)
                     except Exception as e:
                         logger.warning("Failed to send 100%% alert to user %d: %s", user_id, e)
 
@@ -77,6 +77,6 @@ async def check_budget_alerts(bot: Bot) -> None:
                             f"💡 Остаток: <b>{limit - spent:,.0f} UZS</b>"
                         ))
                         await budget_repo.update_alert_flag(budget.id, 80, month_str)
-                        logger.info("Sent 80%% budget alert to user %d for category %s", user_id, budget.category)
+                        logger.info("Sent 80%% budget alert to user %d for budget %d", user_id, budget.id)
                     except Exception as e:
                         logger.warning("Failed to send 80%% alert to user %d: %s", user_id, e)
