@@ -1,4 +1,4 @@
-"""Долги — «одна правда» (F1, F5, F13, F17): долг — строка debts, его выдача и возвраты — операции,
+"""Долги — «одна правда» (F1, F5, F13, F17, F19): долг — строка debts, его выдача и возвраты — операции,
 связанные с ним в debt_links. Всё одного действия пишется одной транзакцией базы с одним commit.
 
 Правила — docs/ARCHITECTURE.md, раздел 3, «Правила «одной правды»». Методы db/repositories/
@@ -24,6 +24,7 @@ MAX_NAME_LENGTH = 200  # debts.person_name — String(200)
 _AMOUNT_LIMIT = Decimal(10) ** 13  # Numeric(15, 2): до 13 цифр до точки
 _CENT = Decimal("0.01")
 _OPEN = (DebtStatus.ACTIVE.value, DebtStatus.PARTIAL.value)  # открытые долги — с остатком
+_EDITABLE = frozenset({"type", "amount", "currency", "category", "description", "date"})  # PUT /api/transactions/{id}
 
 # Тип, источник и категория операции — как у Mini App (_ACTION_MAP в api/routers/debts.py)
 _OPERATIONS = {
@@ -129,13 +130,29 @@ def _operation(role: DebtLinkRole, *, user_id: int, direction: str, person_name:
                        description=description, source=source, person_name=person_name, date=now_tashkent())
 
 
-async def _write_repayment(session: AsyncSession, operation: Transaction, parts) -> Transaction:
-    """Пишет операцию возврата и её связи с долгами (parts — пары «долг, сумма») и пересчитывает эти долги."""
+def _allocate(debts: list[Debt], repaid: dict[int, Decimal], amount: Decimal,
+              currency: str) -> list[tuple[Debt, Decimal]]:
+    """Раскладывает возврат по долгам в порядке погашения, каждому не больше остатка (F13); больше общего остатка —
+    отказ (ДОПУЩЕНИЕ, вопрос 28)."""
+    parts, left = [], amount
+    for debt in debts:
+        part = min(left, debt.amount - repaid[debt.id])
+        if part > 0:
+            parts.append((debt, part))
+            left -= part
+    if left > 0:
+        raise DebtServiceError(f"Возврат больше остатка: осталось {amount - left} {currency}")
+    return parts
+
+
+async def _write_repayment(session: AsyncSession, operation: Transaction, parts, old_debts=()) -> Transaction:
+    """Пишет операцию возврата и её связи с долгами (parts — пары «долг, сумма») и пересчитывает эти долги
+    и old_debts — долги прежних связей операции."""
     session.add(operation)
     await session.flush()
     session.add_all([DebtLink(debt_id=debt.id, transaction_id=operation.id, role=DebtLinkRole.REPAYMENT.value,
                               amount=part) for debt, part in parts])
-    await _refresh(session, [debt for debt, _ in parts])
+    await _refresh(session, {*old_debts, *(debt for debt, _ in parts)})
     return operation
 
 
@@ -171,15 +188,7 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
     async with _one_transaction(session):
         debts = await _locked_debts(session, *_person(user_id, direction, person_name, currency),
                                     Debt.status.in_(_OPEN))
-        repaid = await _repaid(session, [debt.id for debt in debts])
-        parts, left = [], amount
-        for debt in debts:
-            part = min(left, debt.amount - repaid[debt.id])
-            if part > 0:
-                parts.append((debt, part))
-                left -= part
-        if left > 0:
-            raise DebtServiceError(f"Возврат больше остатка: осталось {amount - left} {currency}")
+        parts = _allocate(debts, await _repaid(session, [debt.id for debt in debts]), amount, currency)
         operation = await _write_repayment(session, _operation(
             DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction, person_name=person_name, amount=amount,
             currency=currency, description=description), parts)
@@ -255,6 +264,56 @@ async def cancel_operation(session: AsyncSession, *, user_id: int, transaction_i
             raise DebtServiceError("Отменить можно только возврат — выдачу удаляют вместе с долгом")
         await _deactivate(session, operation, links)
     return operation
+
+
+async def edit_operation(session: AsyncSession, *, user_id: int, transaction_id: int, **changes) -> Transaction:
+    """Правка операции, связанной с долгом (F19), — поля, как у PUT /api/transactions/{id}. Новая сумма возврата
+    раскладывается по долгам заново, новая сумма выдачи меняет сумму долга, но не ниже погашенного; смена типа или
+    валюты — отказ; дата, описание и категория правятся. Операцию без связей сервис не правит: её правит маршрут."""
+    unknown = sorted(set(changes) - _EDITABLE)
+    if unknown:
+        raise DebtServiceError(f"Эти поля операции не правятся: {', '.join(unknown)}")
+    amount = _amount(changes["amount"]) if "amount" in changes else None
+    async with _one_transaction(session):
+        operation, links = await _locked_operation(session, user_id, transaction_id)
+        if any(field in changes and changes[field] != getattr(operation, field) for field in ("type", "currency")):
+            raise DebtServiceError("Тип и валюту операции, связанной с долгом, не меняют — удалите её и запишите заново")
+        for field in ("category", "description", "date"):
+            if field in changes:
+                setattr(operation, field, changes[field])
+        if amount is not None and amount != operation.amount:
+            if links[0].role == DebtLinkRole.ISSUE.value:
+                await _change_issue(session, operation, links[0], amount)
+            else:
+                await _reallocate(session, operation, links, amount)
+    return operation
+
+
+async def _change_issue(session: AsyncSession, operation: Transaction, link: DebtLink, amount: Decimal) -> None:
+    """Новая сумма выдачи — новая сумма долга и связи issue, но не ниже погашенного: в строке и по связям."""
+    [debt] = await _locked_debts(session, Debt.id == link.debt_id)
+    repaid = max((await _repaid(session, [debt.id]))[debt.id], debt.paid_amount)
+    if amount < repaid:
+        raise DebtServiceError(f"Сумма выдачи меньше погашенного: погашено {repaid} {debt.currency}")
+    operation.amount = link.amount = debt.amount = amount
+    await _refresh(session, [debt])
+
+
+async def _reallocate(session: AsyncSession, operation: Transaction, links: list[DebtLink], amount: Decimal) -> None:
+    """Новая сумма возврата раскладывается заново по F13 — по всем не удалённым долгам человека в этой валюте
+    и направлении, в том числе закрытым этой операцией; остаток — без неё. Человек, валюта и направление — по
+    долгам её связей: у возвратов бота после переноса person_name пуст."""
+    linked = (await session.scalars(select(Debt).where(Debt.id.in_([link.debt_id for link in links])))).all()
+    people = {(debt.user_id, debt.direction, debt.person_name, debt.currency) for debt in linked}
+    if len(people) != 1:
+        raise DebtServiceError("Связи операции ведут к долгам разных людей или валют — сумму не поправить")
+    debts = await _locked_debts(session, or_(and_(*_person(*people.pop())), Debt.id.in_([d.id for d in linked])))
+    for link in links:
+        await session.delete(link)
+    await session.flush()  # пара «долг — операция» уникальна: старые связи удаляются до записи новых
+    parts = _allocate(debts, await _repaid(session, [debt.id for debt in debts]), amount, operation.currency)
+    operation.amount = amount
+    await _write_repayment(session, operation, parts, old_debts=linked)
 
 
 async def debt_totals(session: AsyncSession, *, user_id: int,

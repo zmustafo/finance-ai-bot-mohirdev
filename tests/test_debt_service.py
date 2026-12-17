@@ -536,9 +536,31 @@ async def cancel(sessions, operation_id: int):
         return await service.cancel_operation(session, user_id=USER, transaction_id=operation_id)
 
 
+async def edit(sessions, operation_id: int, **changes):
+    async with sessions() as session:
+        return await service.edit_operation(session, user_id=USER, transaction_id=operation_id, **changes)
+
+
+async def issue_operation(engine, debt) -> int:
+    """Номер операции выдачи долга — по его связи issue."""
+    [(operation_id,)] = await fetch(engine, f"SELECT transaction_id FROM debt_links "
+                                            f"WHERE debt_id = {debt.id} AND role = 'issue'")
+    return operation_id
+
+
+async def add_expense(sessions) -> Transaction:
+    """Обычный расход без связи с долгом."""
+    async with sessions() as session:
+        operation = Transaction(user_id=USER, type="expense", amount=Decimal("5000"), currency="UZS", category="Еда")
+        session.add(operation)
+        await session.commit()
+        return operation
+
+
 NOT_MINE = {  # действие от имени USER над записями USER + 1
     "закрыть чужой долг": lambda sessions, records: close_debt(sessions, records["debt"]),
     "отменить чужой возврат": lambda sessions, records: cancel(sessions, records["repayment"]),
+    "править чужую операцию": lambda sessions, records: edit(sessions, records["repayment"], description="мой"),
 }
 
 
@@ -549,12 +571,11 @@ async def test_someone_elses_debt_or_operation_is_not_found_and_nothing_changes(
     «не найдены», в базе ничего не меняется."""
     debt = await issue(sessions, user_id=USER + 1)
     repayment = await repay(sessions, user_id=USER + 1)
-    [(issue_id,)] = await fetch(fresh_engine, f"SELECT transaction_id FROM debt_links "
-                                              f"WHERE debt_id = {debt.id} AND role = 'issue'")
     before = await database(fresh_engine)
 
     with pytest.raises(service.DebtServiceError, match="не найден"):
-        await action(sessions, {"debt": debt.id, "issue": issue_id, "repayment": repayment.id})
+        await action(sessions, {"debt": debt.id, "issue": await issue_operation(fresh_engine, debt),
+                                "repayment": repayment.id})
 
     assert await database(fresh_engine) == before
 
@@ -648,16 +669,12 @@ async def test_cancel_is_refused_for_cancelled_issue_and_unlinked_operation(sess
     """Защищает: отменить можно только действующий возврат — повторная отмена, отмена выдачи и операции без
     связи с долгом — отказ, в базе ничего не меняется."""
     debt = await issue(sessions)
-    [(issue_id,)] = await fetch(fresh_engine, f"SELECT transaction_id FROM debt_links WHERE debt_id = {debt.id}")
     repayment = await repay(sessions)
     await cancel(sessions, repayment.id)
-    async with sessions() as session:
-        unlinked = Transaction(user_id=USER, type="expense", amount=Decimal("5000"), currency="UZS", category="Еда")
-        session.add(unlinked)
-        await session.commit()
+    unlinked = await add_expense(sessions)
     before = await database(fresh_engine)
 
-    for operation_id in (repayment.id, issue_id, unlinked.id):
+    for operation_id in (repayment.id, await issue_operation(fresh_engine, debt), unlinked.id):
         with pytest.raises(service.DebtServiceError):
             await cancel(sessions, operation_id)
 
@@ -675,5 +692,151 @@ async def test_failure_during_cancel_rolls_back_everything(sessions, fresh_engin
 
     with failing(model, "before_update"), pytest.raises(RuntimeError):
         await cancel(sessions, operation.id)
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+async def test_edit_repayment_amount_reallocates_oldest_first(sessions, fresh_engine):
+    """Защищает: новая сумма возврата раскладывается заново, остаток — без этой операции (F19): больше — на два
+    долга, сначала старый; меньше — новый долг снова без возвратов, старый частично погашен."""
+    older = await issue(sessions, amount=Decimal("100000"))
+    newer = await issue(sessions, amount=Decimal("50000"))
+    operation = await repay(sessions, amount=Decimal("30000"))
+
+    await edit(sessions, operation.id, amount=Decimal("120000"))
+    assert await links_of(fresh_engine, operation) == [(older.id, "repayment", Decimal("100000.00")),
+                                                       (newer.id, "repayment", Decimal("20000.00"))]
+    await assert_one_truth(fresh_engine)
+
+    await edit(sessions, operation.id, amount=Decimal("40000"))
+    assert await links_of(fresh_engine, operation) == [(older.id, "repayment", Decimal("40000.00"))]
+    assert await debts_state(fresh_engine) == [(older.id, Decimal("40000.00"), "partial"),
+                                               (newer.id, Decimal("0.00"), "active")]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_edit_reduces_repayment_that_closed_debt(sessions, fresh_engine):
+    """Защищает: уменьшить возврат, который закрыл долг, — долг снова частично погашен: в раскладку входят и долги,
+    закрытые этой операцией (статус не фильтр), а запись человека без долга не входит и не меняется (F19)."""
+    person = await add_person(sessions, "Сардор")
+    debt = await issue(sessions, amount=Decimal("100000"))
+    operation = await repay(sessions, amount=Decimal("100000"))
+
+    await edit(sessions, operation.id, amount=Decimal("60000"))
+
+    assert await links_of(fresh_engine, operation) == [(debt.id, "repayment", Decimal("60000.00"))]
+    assert await debts_state(fresh_engine) == [(person.id, Decimal("0.00"), "closed"),
+                                               (debt.id, Decimal("60000.00"), "partial")]
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_edit_repayment_above_remainder_is_refused_and_nothing_changes(sessions, fresh_engine):
+    """Защищает: новая сумма возврата больше остатка без этой операции — отказ с остатком в тексте, в базе ничего
+    не меняется, старые связи на месте (F19; вопрос 28)."""
+    await issue(sessions, amount=Decimal("100000"))
+    await issue(sessions, amount=Decimal("50000"))
+    operation = await repay(sessions, amount=Decimal("30000"))
+    await repay(sessions, amount=Decimal("20000"))
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match="130000.00 UZS"):
+        await edit(sessions, operation.id, amount=Decimal("130000.01"))
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+async def test_edit_issue_amount_changes_debt_but_not_below_repaid(sessions, fresh_engine):
+    """Защищает: новая сумма выдачи меняет сумму долга и связь issue, статус — по погашенному; ниже погашенного —
+    отказ с погашенной суммой в тексте, в базе ничего не меняется (F19)."""
+    debt = await issue(sessions, amount=Decimal("100000"))
+    await repay(sessions, amount=Decimal("30000"))
+    operation_id = await issue_operation(fresh_engine, debt)
+
+    await edit(sessions, operation_id, amount=Decimal("150000"))
+    assert await fetch(fresh_engine, "SELECT amount, paid_amount, status FROM debts") == [
+        (Decimal("150000.00"), Decimal("30000.00"), "partial")]
+    await edit(sessions, operation_id, amount=Decimal("30000"))
+    assert await fetch(fresh_engine, "SELECT amount, paid_amount, status FROM debts") == [
+        (Decimal("30000.00"), Decimal("30000.00"), "closed")]
+    await assert_one_truth(fresh_engine)
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match="30000.00 UZS"):
+        await edit(sessions, operation_id, amount=Decimal("29999.99"))
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("change", [{"type": "expense"}, {"currency": "USD"},
+                                    {"type": "expense", "amount": Decimal("1000")}],
+                         ids=["тип", "валюта", "тип и сумма"])
+async def test_edit_type_or_currency_is_refused(sessions, fresh_engine, change):
+    """Защищает: смена типа или валюты операции, связанной с долгом, — отказ (в API этапа 2 — ответ 409), в базе
+    ничего не меняется (F19)."""
+    await issue(sessions)
+    operation = await repay(sessions)
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match="Тип и валюту"):
+        await edit(sessions, operation.id, **change)
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+async def test_edit_date_description_and_category_keep_debts(sessions, fresh_engine):
+    """Защищает: дата, описание и категория связанной операции правятся, тип и валюта без изменения правке
+    не мешают; долги и связи не меняются (F19)."""
+    await issue(sessions)
+    operation = await repay(sessions)
+    before = await database(fresh_engine)
+
+    await edit(sessions, operation.id, type="income", currency="UZS", category="Возврат", description="наличными",
+               date=datetime(2026, 12, 16))
+
+    assert await fetch(fresh_engine, f"SELECT category, description, date FROM transactions "
+                                     f"WHERE id = {operation.id}") == [("Возврат", "наличными", datetime(2026, 12, 16))]
+    after = await database(fresh_engine)
+    assert (after["debts"], after["debt_links"]) == (before["debts"], before["debt_links"])
+
+
+@pytest.mark.anyio
+async def test_edit_is_refused_for_unlinked_operation_other_fields_and_bad_amount(sessions, fresh_engine):
+    """Защищает: операцию без связи с долгом сервис не правит (её правит маршрут, как раньше); поле не из правки
+    операции и неверная сумма — отказ до записи; в базе ничего не меняется."""
+    await issue(sessions)
+    operation = await repay(sessions)
+    unlinked = await add_expense(sessions)
+    before = await database(fresh_engine)
+
+    for operation_id, change in [(unlinked.id, {"description": "обед"}), (operation.id, {"person_name": "Камола"}),
+                                 (operation.id, {"is_active": False}), (operation.id, {"amount": 1.5}),
+                                 (operation.id, {"amount": Decimal("0")}), (operation.id, {"amount": Decimal("1.005")})]:
+        with pytest.raises(service.DebtServiceError):
+            await edit(sessions, operation_id, **change)
+
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("target, model, write", [("возврат", DebtLink, "before_insert"), ("возврат", Debt, "before_update"),
+                                                  ("выдача", Debt, "before_update")],
+                         ids=["возврат-связь", "возврат-долг", "выдача-долг"])
+async def test_failure_during_edit_rolls_back_everything(sessions, fresh_engine, target, model, write):
+    """Защищает: сбой посреди правки суммы — после удаления старых связей или правки операции — откатывает всё
+    действие: связи, сумма операции и долги прежние."""
+    debt = await issue(sessions, amount=Decimal("100000"))
+    await issue(sessions, amount=Decimal("50000"))
+    repayment = await repay(sessions, amount=Decimal("30000"))
+    operation_id = repayment.id if target == "возврат" else await issue_operation(fresh_engine, debt)
+    before = await database(fresh_engine)
+
+    with failing(model, write), pytest.raises(RuntimeError):
+        await edit(sessions, operation_id, amount=Decimal("120000"))
 
     assert await database(fresh_engine) == before
