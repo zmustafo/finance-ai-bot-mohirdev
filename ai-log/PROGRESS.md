@@ -5,12 +5,12 @@
 ## Prompt baholari
 | Date | Prompts | Avg | Clarity | Context | Goal | Constraints |
 |---|---|---|---|---|---|---|
-| 2026-12-17 | 21 | 5.0 | 4.4 | 4.9 | 5.0 | 5.0 |
+| 2026-12-17 | 23 | 5.0 | 4.5 | 4.8 | 5.0 | 5.0 |
 
-Total prompts: 21 · overall average: 5.0/5
+Total prompts: 23 · overall average: 5.0/5
 
 ## O'rganilgan mavzular
-- Jami: 21 · understood: 0 · needs review: 21
+- Jami: 23 · understood: 0 · needs review: 23
 
 ## Bosqichlar
-- Bajarilgan stage'lar: 0 — принятых владельцем этапов нет; сделаны и ждут приёмки — 0, 1а, 1б (`docs/STAGES.md`); у этапа 0 остаток «высокая» ждёт решения владельца (вопросы 33 и 37)
+- Bajarilgan stage'lar: 3 — этапы 0, 1а и 1б приняты владельцем 17.12 по сводке и тестам; этап 0 — с остатком: вопросы 33 и 37 — настройка сервера, при выкладке; выпуски 0.9.1, 0.10.0 и 0.11.0 (`docs/STAGES.md`, `CHANGELOG.md`)
