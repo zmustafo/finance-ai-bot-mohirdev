@@ -1,7 +1,9 @@
-/* Сообщение с кнопкой (components/Toast.tsx) — как .toast прототипа и .debts-list .toast в pages/debts/debts.css.
+/* Сообщение с кнопкой (components/Toast.tsx; «Записано» списка и «Долг закрыт») — как .toast прототипа.
    Над полосой «Новый долг» (bottom 156px, как «Записано»); .low — над нижним меню (App.tsx: nav высотой 64px, z-index 100). */
 .app-toast { position: fixed; left: 16px; right: 16px; bottom: 156px; z-index: 95; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 4px 4px 4px 14px; border-radius: var(--radius-md); background: var(--surface-3); border: 1px solid var(--border-2); color: var(--text); font-size: 14px; font-weight: 700; }
 .app-toast.low { bottom: 80px; }
 .app-toast button { min-height: 44px; min-width: 44px; padding: 8px 14px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; flex: none; }
 .app-toast button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .app-toast button:disabled { opacity: .6; cursor: default; }
+/* живая область для экранного диктора: в DOM всегда, на экране не видна (.sr-only прототипа) */
+.app-toast-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }

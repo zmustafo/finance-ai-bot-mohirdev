@@ -480,6 +480,9 @@
   },
   "_steps": [
    {
+    "expect": "(window.__live = document.querySelector('.debts-list .app-toast-live[role=\"status\"]')) !== null && window.__live.textContent === ''"
+   },
+   {
     "click": ".debts-list .bar button"
    },
    {
@@ -497,7 +500,10 @@
     "expect": "!document.querySelector('[role=\"dialog\"]')"
    },
    {
-    "expect": "!!document.querySelector('.debts-list .toast')"
+    "expect": "!!document.querySelector('.debts-list .app-toast')"
+   },
+   {
+    "expect": "window.__live.isConnected && ['Записано', 'Yozildi'].includes(window.__live.textContent) && !document.querySelector('.app-toast[role]')"
    },
    {
     "posts": 1
@@ -1500,11 +1506,17 @@
     "expect": "document.querySelectorAll('.debts-person .bal [data-act=\"close-debt\"]').length === 2"
    },
    {
+    "expect": "(window.__live = document.querySelector('.app-toast-live[role=\"status\"]')) !== null && window.__live.textContent === ''"
+   },
+   {
     "click": ".debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"] [data-act=\"close-debt\"]",
     "count": 2
    },
    {
     "expect": "(t => t.includes('Долг закрыт: 200 000 UZS') || t.includes('Qarz yopildi: 200 000 UZS'))((document.querySelector('.app-toast')?.innerText ?? '').replace(/\\s/g, ' ')) && ['Отменить', 'Bekor qilish'].includes(document.querySelector('.app-toast button')?.innerText)"
+   },
+   {
+    "expect": "window.__live.isConnected && /Долг закрыт: 200 000 UZS|Qarz yopildi: 200 000 UZS/.test(window.__live.textContent.replace(/\\s/g, ' ')) && !document.querySelector('.app-toast[role]')"
    },
    {
     "expect": "!document.querySelector('.debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"]') && (s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"i_owe\"][data-cur=\"USD\"]')?.innerText ?? '').includes('−12,5 USD')"
@@ -1529,6 +1541,9 @@
    },
    {
     "expect": "!document.querySelector('.app-toast')"
+   },
+   {
+    "expect": "window.__live.isConnected && window.__live.textContent === '' && !document.querySelector('.app-toast[role]')"
    },
    {
     "posts": 1
@@ -1768,10 +1783,16 @@
     "expect": "document.querySelectorAll('.debts-person .bal [data-act=\"close-debt\"]').length === 2"
    },
    {
+    "expect": "(window.__live = document.querySelector('.app-toast-live[role=\"status\"]')) !== null && window.__live.textContent === ''"
+   },
+   {
     "click": ".debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"] [data-act=\"close-debt\"]"
    },
    {
     "expect": "(t => t.includes('Долг закрыт: 200 000 UZS') || t.includes('Qarz yopildi: 200 000 UZS'))((document.querySelector('.app-toast')?.innerText ?? '').replace(/\\s/g, ' ')) && ['Отменить', 'Bekor qilish'].includes(document.querySelector('.app-toast button')?.innerText)"
+   },
+   {
+    "expect": "window.__live.isConnected && /Долг закрыт: 200 000 UZS|Qarz yopildi: 200 000 UZS/.test(window.__live.textContent.replace(/\\s/g, ' ')) && !document.querySelector('.app-toast[role]')"
    },
    {
     "click": ".debts-person .back"
@@ -1787,6 +1808,9 @@
    },
    {
     "click": ".app-toast button"
+   },
+   {
+    "expect": "window.__live.isConnected && window.__live.textContent === '' && !document.querySelector('.app-toast[role]')"
    },
    {
     "expect": "!document.querySelector('.app-toast')"
@@ -1972,10 +1996,16 @@
     "expect": "document.querySelectorAll('.debts-person .bal [data-act=\"close-debt\"]').length === 2"
    },
    {
+    "expect": "(window.__live = document.querySelector('.app-toast-live[role=\"status\"]')) !== null && window.__live.textContent === ''"
+   },
+   {
     "click": ".debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"] [data-act=\"close-debt\"]"
    },
    {
     "expect": "(t => t.includes('Долг закрыт: 200 000 UZS') || t.includes('Qarz yopildi: 200 000 UZS'))((document.querySelector('.app-toast')?.innerText ?? '').replace(/\\s/g, ' ')) && ['Отменить', 'Bekor qilish'].includes(document.querySelector('.app-toast button')?.innerText)"
+   },
+   {
+    "expect": "window.__live.isConnected && /Долг закрыт: 200 000 UZS|Qarz yopildi: 200 000 UZS/.test(window.__live.textContent.replace(/\\s/g, ' ')) && !document.querySelector('.app-toast[role]')"
    },
    {
     "click": ".app-toast button",
@@ -1983,6 +2013,9 @@
    },
    {
     "expect": "['Запись уже удалена', \"Yozuv allaqachon o'chirilgan\"].includes(document.querySelector('.app-toast')?.innerText) && !document.querySelector('.app-toast button')"
+   },
+   {
+    "expect": "window.__live.isConnected && ['Запись уже удалена', \"Yozuv allaqachon o'chirilgan\"].includes(window.__live.textContent) && !document.querySelector('.app-toast[role]')"
    },
    {
     "wait": 500
@@ -2012,6 +2045,9 @@
    },
    {
     "expect": "document.querySelectorAll('.debts-person .bal [data-act=\"close-debt\"]').length === 2"
+   },
+   {
+    "expect": "(window.__live = document.querySelector('.app-toast-live[role=\"status\"]')) !== null && window.__live.textContent === ''"
    },
    {
     "click": ".debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"] [data-act=\"close-debt\"]"

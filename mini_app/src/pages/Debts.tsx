@@ -79,10 +79,8 @@ export default function Debts() {
           </motion.div>
         )}
       </AnimatePresence>
-      {note && (
-        <Toast text={note.text} low={selected !== null}
-          action={note.undoId ? tp.undo : undefined} onAction={undo} busy={undoing} />
-      )}
+      <Toast text={note?.text ?? null} low={selected !== null}
+        action={note?.undoId ? tp.undo : undefined} onAction={undo} busy={undoing} />
     </>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getDashboard, getPersons } from '../../api/client'
 import { useAppContext } from '../../App'
 import DueBadge from '../../components/DueBadge'
+import Toast from '../../components/Toast'
 import { translations } from '../../i18n'
 import type { DashboardData, PersonSummary } from '../../types'
 import AddDebtSheet from './AddDebtSheet'
@@ -166,7 +167,7 @@ export default function List({ onSelect, reloadKey = 0 }: { onSelect: (name: str
     <div className="debts-list" data-state={state}>
       <div className="top"><h1>{translations[lang].nav.debts}</h1></div>
       {body}
-      {saved > 0 && <p className="toast" role="status">{ts.saved}</p>}
+      <Toast text={saved > 0 ? ts.saved : null} />
       <div className="bar">
         <button type="button" className="btn-main" onClick={() => setSheet({})}><PlusIcon /><span>{td.newDebt}</span></button>
       </div>
