@@ -1,5 +1,5 @@
 {
- "_about": "Ответы API для scripts/screen_states.py в виде договора API этапа 2 (docs/api-debts.md): ключ — «МЕТОД путь» без параметров запроса, значение — {status, body}; \"hold\": true — ответ задержан, на снимке запрос ещё идёт. app — запросы приложения по пути к вкладке «Долги» (главная, настройки, сессия), действуют во всех состояниях; остальные ключи — состояния, их ответы поверх app. Сроки — метки {{today}}, {{today+N}}, {{today-N}}: стенд подставляет дату по местному календарю. Люди вымышленные — из scripts/seed_demo.py; Азиз с долгом в обе стороны и просроченный срок есть только здесь.",
+ "_about": "Ответы API для scripts/screen_states.py в виде договора API этапа 2 (docs/api-debts.md): ключ — «МЕТОД путь» без параметров запроса, значение — {status, body}; \"hold\": true — ответ задержан, на снимке запрос ещё идёт. app — запросы приложения по пути к вкладке «Долги» (главная, настройки, сессия), действуют во всех состояниях; остальные ключи — состояния, их ответы поверх app. Сроки — метки {{today}}, {{today+N}}, {{today-N}}: стенд подставляет дату по местному календарю. Люди вымышленные — из scripts/seed_demo.py; Азиз с долгом в обе стороны и просроченный срок есть только здесь. Состояния листа «Новый долг» (c1_new_debt, c1_invalid, c2_take_usd, add_conflict, add_fail, plus_aziz, esc_focus, add_open) берут ответы списка из list (\"_base\"), ответ POST /api/debts/ — из ответов договора; шаги — \"_steps\", их виды описаны в scripts/screen_states.py.",
  "app": {
   "GET /api/users/settings": {
    "status": 200,
@@ -460,5 +460,373 @@
     }
    }
   }
+ },
+ "c1_new_debt": {
+  "_base": "list",
+  "_wait": "list",
+  "POST /api/debts/": {
+   "status": 200,
+   "body": {
+    "id": 10,
+    "direction": "they_owe",
+    "person_name": "Лола",
+    "amount": 200000,
+    "paid_amount": 0,
+    "currency": "UZS",
+    "due_date": null,
+    "status": "active",
+    "description": null
+   }
+  },
+  "_steps": [
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "fill": "#f-name",
+    "text": "Лола"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "200000"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-list .toast')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "body": {
+     "direction": "they_owe",
+     "person_name": "Лола",
+     "amount": 200000,
+     "currency": "UZS"
+    }
+   }
+  ]
+ },
+ "c1_invalid": {
+  "_base": "list",
+  "_wait": "list",
+  "POST /api/debts/": {
+   "status": 422,
+   "body": {
+    "detail": [
+     {
+      "type": "greater_than",
+      "loc": [
+       "body",
+       "amount"
+      ],
+      "msg": "Input should be greater than 0",
+      "input": 0,
+      "ctx": {
+       "gt": 0
+      }
+     }
+    ]
+   }
+  },
+  "_steps": [
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "fill": "#f-name",
+    "text": "Лола"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "0"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "document.querySelector('#f-amount').getAttribute('aria-invalid') === 'true'"
+   },
+   {
+    "posts": 0
+   },
+   {
+    "shot": "zero"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "100"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "document.querySelector('#f-amount').getAttribute('aria-invalid') === 'true' && !!document.querySelector('#e-amount')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "expect": "!!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "expect": "!document.body.innerText.includes('Input should be')"
+   }
+  ]
+ },
+ "c2_take_usd": {
+  "_base": "list",
+  "_wait": "list",
+  "POST /api/debts/": {
+   "status": 200,
+   "body": {
+    "id": 11,
+    "direction": "i_owe",
+    "person_name": "Нодира",
+    "amount": 50,
+    "paid_amount": 0,
+    "currency": "USD",
+    "due_date": "{{today+7}}T00:00:00",
+    "status": "active",
+    "description": null
+   }
+  },
+  "_steps": [
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "fill": "#f-name",
+    "text": "Нодира"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "50"
+   },
+   {
+    "click": ".sheet .opt:has-text(\"USD\")"
+   },
+   {
+    "click": ".opt[data-dir=\"i_owe\"]"
+   },
+   {
+    "click": ".chip[data-due=\"{{today+7}}\"]"
+   },
+   {
+    "shot": "filled"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "body": {
+     "direction": "i_owe",
+     "person_name": "Нодира",
+     "amount": 50,
+     "currency": "USD",
+     "due_date": "{{today+7}}"
+    }
+   }
+  ]
+ },
+ "add_conflict": {
+  "_base": "list",
+  "_wait": "list",
+  "POST /api/debts/": {
+   "status": 409,
+   "body": {
+    "detail": "Запись не принята: правило сервиса"
+   }
+  },
+  "_steps": [
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "fill": "#f-name",
+    "text": "Лола"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "200000"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "document.querySelector('.foot-err')?.innerText.includes('Запись не принята: правило сервиса')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "expect": "!!document.querySelector('[role=\"dialog\"]')"
+   }
+  ]
+ },
+ "add_fail": {
+  "_base": "list",
+  "_wait": "list",
+  "POST /api/debts/": {
+   "status": 500,
+   "body": {
+    "detail": "Internal server error"
+   }
+  },
+  "_steps": [
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "fill": "#f-name",
+    "text": "Лола"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "200000"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "!!document.querySelector('.foot-err')"
+   },
+   {
+    "expect": "!document.body.innerText.includes('Internal server error')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "expect": "!!document.querySelector('[role=\"dialog\"]')"
+   }
+  ]
+ },
+ "plus_aziz": {
+  "_base": "list",
+  "_wait": "list",
+  "POST /api/debts/": {
+   "status": 200,
+   "body": {
+    "id": 12,
+    "direction": "they_owe",
+    "person_name": "Азиз",
+    "amount": 50000,
+    "paid_amount": 0,
+    "currency": "UZS",
+    "due_date": null,
+    "status": "active",
+    "description": null
+   }
+  },
+  "_steps": [
+   {
+    "click": ".row.they:has-text(\"Азиз\") .row-add"
+   },
+   {
+    "expect": "document.activeElement && document.activeElement.id === 'f-amount'"
+   },
+   {
+    "expect": "document.querySelector('#f-name').value === 'Азиз'"
+   },
+   {
+    "expect": "document.querySelector('.opt[data-dir=\"they_owe\"]').getAttribute('aria-pressed') === 'true'"
+   },
+   {
+    "shot": "open"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "50000"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "body": {
+     "direction": "they_owe",
+     "person_name": "Азиз",
+     "amount": 50000,
+     "currency": "UZS"
+    }
+   }
+  ]
+ },
+ "esc_focus": {
+  "_base": "list",
+  "_wait": "list",
+  "_steps": [
+   {
+    "click": ".row.me:has-text(\"Азиз\") .row-add"
+   },
+   {
+    "expect": "!!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "expect": "document.getElementById('root').inert === true"
+   },
+   {
+    "expect": "document.querySelector('.opt[data-dir=\"i_owe\"]').getAttribute('aria-pressed') === 'true'"
+   },
+   {
+    "press": "Escape"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "expect": "document.getElementById('root').inert === false"
+   },
+   {
+    "expect": "document.activeElement?.closest('.row.me') && document.activeElement.classList.contains('row-add')"
+   },
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "expect": "document.activeElement && document.activeElement.id === 'f-name'"
+   },
+   {
+    "press": "Escape"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "expect": "document.activeElement === document.querySelector('.debts-list .bar button')"
+   },
+   {
+    "posts": 0
+   }
+  ]
+ },
+ "add_open": {
+  "_base": "list",
+  "_wait": "list",
+  "_steps": [
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "expect": "!!document.querySelector('[role=\"dialog\"]')"
+   }
+  ]
  }
 }

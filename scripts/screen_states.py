@@ -6,6 +6,11 @@ scripts/fixtures/screen_states.json. Сервер API, база и бот не �
 
 Файл ответов — в виде договора API (docs/api-debts.md): {status, body}, сроки — метками {{today±N}}, которые стенд
 заменяет датой по местному календарю; "hold": true — ответ не отдаётся, на снимке запрос ещё идёт (состояние loading).
+Служебные ключи состояния: "_base" — взять ответы другого состояния и положить свои поверх; "_wait" — data-state экрана,
+которого ждать (по умолчанию имя состояния); "_steps" — шаги после загрузки по порядку: {"click": селектор},
+{"fill": селектор, "text": текст}, {"press": клавиша} — действия пользователя, их число печатается; {"expect": выражение JS}
+— ждать, пока станет истинным; {"posts": N} — сколько запросов на запись (не GET, кроме /api/session/) ушло к этому шагу; {"body": {...}} —
+поля тела последнего такого запроса; {"shot": имя} — промежуточный снимок. Тело каждого запроса на запись печатается.
 Ошибка прогона (код 1): запрос /api, которого нет в файле ответов, ошибка страницы или ошибка в консоли (кроме строки
 браузера о коде ≥ 400, если этот код задан в файле), вкладка не дошла до своего состояния (data-state экрана). До запуска: cd mini_app, npm ci, npm run build; нужны playwright и Edge.
 """
@@ -68,7 +73,8 @@ def load_responses(path: Path, state: str, lang: str, today: date) -> dict:
     states = [key for key in data if key not in ("_about", "app")]
     if state not in states:
         sys.exit(f"Нет состояния {state!r} в {path.name}: есть {', '.join(states)}")
-    responses = {**data["app"], **data[state]}
+    own = data[state]
+    responses = {**data["app"], **data.get(own.get("_base", ""), {}), **own}
     settings = "GET /api/users/settings"
     if settings in responses:  # App.tsx берёт язык из настроек пользователя
         entry = responses[settings]
@@ -76,15 +82,56 @@ def load_responses(path: Path, state: str, lang: str, today: date) -> dict:
     return responses
 
 
+def run_steps(page, steps: list[dict], writes: list[dict], out_dir: Path, stem: str, errors: list[str]) -> None:
+    actions = 0
+    for i, step in enumerate(steps, 1):
+        if "click" in step:
+            page.locator(step["click"]).first.click()
+        elif "fill" in step:
+            page.locator(step["fill"]).first.fill(step["text"])
+        elif "press" in step:
+            page.keyboard.press(step["press"])
+        elif "expect" in step:
+            page.wait_for_function(step["expect"], timeout=5_000)  # ошибка Playwright — шаг не выполнен
+            continue
+        elif "posts" in step:
+            if len(writes) != step["posts"]:
+                errors.append(f"шаг {i}: запросов на запись {len(writes)}, ждали {step['posts']}")
+            continue
+        elif "body" in step:
+            last = writes[-1] if writes else {}
+            wrong = {k: last.get(k) for k, v in step["body"].items() if last.get(k) != v}
+            if wrong:
+                errors.append(f"шаг {i}: в теле запроса {wrong}, ждали {step['body']}")
+            continue
+        elif "shot" in step:
+            page.wait_for_timeout(300)
+            shot = out_dir / f"{stem}-{step['shot']}.png"
+            page.screenshot(path=shot)
+            print("Снимок:", shot)
+            continue
+        else:
+            sys.exit(f"Неизвестный шаг {step}")
+        actions += 1
+    print("Шагов пользователя:", actions)
+
+
 def run(args: argparse.Namespace) -> int:
     from playwright.sync_api import Error as PlaywrightError, sync_playwright  # зависимость только для разработки
 
-    responses = load_responses(args.fixtures, args.state, args.lang, date.today())
+    loaded = load_responses(args.fixtures, args.state, args.lang, date.today())
+    meta = {key: loaded.pop(key) for key in [k for k in loaded if k.startswith("_")]}
+    responses = loaded
     fail_codes_expected = any(entry["status"] >= 400 for entry in responses.values())
     errors: list[str] = []
+    writes: list[dict] = []  # тела запросов на запись по порядку, кроме сессии
 
     def answer_api(route, request) -> None:
         key = f"{request.method} {unquote(urlsplit(request.url).path)}"
+        if request.method != "GET" and not key.startswith("POST /api/session/"):  # сессию App.tsx шлёт сам
+            body = request.post_data_json if request.post_data else None
+            writes.append(body or {})
+            print("Запрос:", key, json.dumps(body, ensure_ascii=False))
         if key not in responses:
             errors.append(f"нет ответа в файле: {request.method} {request.url}")
             route.fulfill(status=501, content_type="application/json", body='{"detail": "нет в файле ответов"}')
@@ -102,7 +149,8 @@ def run(args: argparse.Namespace) -> int:
 
     stub = TELEGRAM_STUB % json.dumps({"theme": args.theme, "lang": args.lang, "user": DEMO_USER,
                                        "initData": "query_id=screen-states&user=" + quote(json.dumps(DEMO_USER))})
-    out = args.out / f"debts-{args.state}-{args.theme}-{args.lang}{'-bottom' if args.bottom else ''}.png"
+    stem = f"debts-{args.state}-{args.theme}-{args.lang}"
+    out = args.out / f"{stem}{'-bottom' if args.bottom else ''}.png"
     args.out.mkdir(parents=True, exist_ok=True)
     server = serve_dist()
     try:
@@ -119,18 +167,22 @@ def run(args: argparse.Namespace) -> int:
             try:
                 page.goto(f"http://127.0.0.1:{server.server_address[1]}/")
                 page.locator("nav button").nth(DEBTS_TAB).click()  # ждёт, пока уйдёт заставка
-                page.locator(f'.debts-list[data-state="{args.state}"]').wait_for(timeout=10_000)  # pages/debts/List.tsx
+                wait_state = meta.get("_wait", args.state)
+                page.locator(f'.debts-list[data-state="{wait_state}"]').wait_for(timeout=10_000)  # pages/debts/List.tsx
                 persons = responses.get("GET /api/debts/persons", {})
                 if persons.get("status") == 200 and not persons.get("hold"):
                     for name in [p["person_name"] for p in persons["body"]]:
                         page.get_by_text(name, exact=True).first.wait_for(timeout=10_000)
                 page.wait_for_timeout(800)  # анимация смены вкладки framer-motion
+                if meta.get("_steps"):
+                    run_steps(page, meta["_steps"], writes, args.out, stem, errors)
+                    page.wait_for_timeout(300)
                 if args.bottom:  # конец списка: последняя строка должна быть над кнопкой и меню
                     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
                     page.wait_for_timeout(300)
                 page.screenshot(path=out)
             except PlaywrightError as error:
-                errors.append(f"вкладка не дошла до состояния {args.state}: {str(error).splitlines()[0]}")
+                errors.append(f"прогон {args.state} остановлен (загрузка или шаг): {str(error).splitlines()[0]}")
                 page.screenshot(path=out)
             browser.close()
     finally:
