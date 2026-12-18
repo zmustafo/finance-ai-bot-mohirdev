@@ -7,12 +7,12 @@
 |---|---|---|---|---|---|---|
 | 2026-12-17 | 23 | 5.0 | 4.5 | 4.8 | 5.0 | 5.0 |
 | 2026-12-18 | 5 | 5.0 | 5.0 | 4.6 | 5.0 | 5.0 |
-| 2026-12-19 | 2 | 5.0 | 4.0 | 5.0 | 5.0 | 5.0 |
+| 2026-12-19 | 5 | 5.0 | 4.2 | 4.8 | 5.0 | 5.0 |
 
-Total prompts: 30 · overall average: 5.0/5
+Total prompts: 33 · overall average: 5.0/5
 
 ## O'rganilgan mavzular
-- Jami: 25 · understood: 0 · needs review: 25
+- Jami: 27 · understood: 0 · needs review: 27
 
 ## Bosqichlar
 - Bajarilgan stage'lar: 3 — этапы 0, 1а и 1б приняты владельцем 17.12 по сводке и тестам; этап 0 — с остатком: вопросы 33 и 37 — настройка сервера, при выкладке; выпуски 0.9.1, 0.10.0 и 0.11.0 (`docs/STAGES.md`, `CHANGELOG.md`)
