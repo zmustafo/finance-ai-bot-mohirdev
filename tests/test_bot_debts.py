@@ -1,6 +1,7 @@
 """Долги в боте. C1: долг из ИИ-разбора пишется сервисом долгов одной транзакцией; голос, фото или стикер
 вместо суммы не роняют обработчик. C2: «Приход» и «Расход» в карточке человека — сумма текстом, валюта кнопкой,
 запись сервисом долгов. Обработчики зовутся напрямую, на тестовой базе (bot_db)."""
+import asyncio
 import json
 from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
@@ -346,3 +347,44 @@ async def test_old_currency_repaid(bot_db, fresh_engine, scenario_sessions):
     await act("income", "30", "EUR", user=USER)
 
     assert await open_debts(fresh_engine) == [("they_owe", "100.00", "30.00", "EUR", "partial")]
+
+
+@pytest.mark.parametrize("side, debt, after", [
+    ("expense", None, [("they_owe", "100.00", "0.00", "UZS", "active")]),
+    ("income", "100", [("they_owe", "100.00", "30.00", "UZS", "partial")]),
+])
+async def test_double_currency_press_writes_once(bot_db, fresh_engine, scenario_sessions, side, debt, after):
+    # бот разбирает обновления параллельно: два быстрых нажатия на одну кнопку валюты — одна запись
+    if debt:
+        await give(scenario_sessions, "they_owe", debt, "UZS")
+    amount = "30" if debt else "100"
+    state = await open_side(side)
+    await amount_handler(side)(typed(amount), state)
+    first, second = pressed("pdebt:cur:UZS"), pressed("pdebt:cur:UZS")
+
+    await asyncio.gather(bot_debts.handle_person_debt_callback(first, state),
+                         bot_debts.handle_person_debt_callback(second, state))
+
+    assert await open_debts(fresh_engine) == after
+    assert "Записано" in said(first) and "Записано" not in said(second)
+    assert await state.get_state() is None
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.parametrize("kind", ["text", "voice"])
+async def test_message_on_currency_step_asks_for_button(bot_db, fresh_engine, scenario_sessions, kind):
+    # текст или голос на шаге валюты не уходят в разбор ИИ: бот просит кнопку, шаг и сумма те же
+    await give(scenario_sessions, "they_owe", "100", "USD")
+    state = await open_side("income")
+    await bot_debts.handle_person_income(typed("10"), state)
+    message = typed("USD" if kind == "text" else None)
+
+    await bot_debts.handle_currency_step_message(message, state)
+
+    assert "кнопкой" in message.answer.call_args.args[0]
+    assert [data for _, data in buttons(message)] == ["pdebt:cur:USD", "pdebt:cur:UZS", "pdebt:cur:RUB",
+                                                      "pdebt:cancel"]
+    assert await state.get_state() == PersonDebt.waiting_currency.state
+    assert await state.get_data() == {"person_name": "Сардор", "side": "income", "amount": "10"}
+    assert len(await open_debts(fresh_engine)) == 1
+

@@ -218,15 +218,18 @@ async def _take_amount(message: Message, state: FSMContext, side: str) -> None:
         await message.answer("❌ Введи сумму числом больше 0, до двух знаков после точки, например 12.50:")
         return
     person_name = (await state.get_data())["person_name"]
-    async with async_session_maker() as session:
-        totals = await debt_totals(session, user_id=message.from_user.id, person_name=person_name)
-    first = _open_currencies(totals, _REPAYS[side])
     await state.update_data(side=side, amount=amount)
     await state.set_state(PersonDebt.waiting_currency)
-    await message.answer(
-        f"💰 Сумма {amount} — выбери валюту:",
-        reply_markup=person_currency_keyboard(first + [c for c in CURRENCIES if c not in first]),
-    )
+    await message.answer(f"💰 Сумма {amount} — выбери валюту:",
+                         reply_markup=await _currency_markup(message.from_user.id, person_name, side))
+
+
+async def _currency_markup(user_id: int, person_name: str, side: str):
+    """Кнопки валют: сначала те, где у человека есть остаток к погашению, затем остальные."""
+    async with async_session_maker() as session:
+        totals = await debt_totals(session, user_id=user_id, person_name=person_name)
+    first = _open_currencies(totals, _REPAYS[side])
+    return person_currency_keyboard(first + [c for c in CURRENCIES if c not in first])
 
 
 @router.message(PersonDebt.waiting_income_amount)
@@ -239,6 +242,14 @@ async def handle_person_income(message: Message, state: FSMContext):
 async def handle_person_expense(message: Message, state: FSMContext):
     """Я дал деньги: сумма текстом, затем кнопка валюты."""
     await _take_amount(message, state, "expense")
+
+
+@router.message(PersonDebt.waiting_currency)
+async def handle_currency_step_message(message: Message, state: FSMContext):
+    """Текст, голос или фото на шаге валюты: не в разбор ИИ, а просьба нажать кнопку; шаг и сумма те же."""
+    data = await state.get_data()
+    await message.answer("Выбери валюту кнопкой или нажми «Отмена»:",
+                         reply_markup=await _currency_markup(message.from_user.id, data["person_name"], data["side"]))
 
 
 async def _write(user_id: int, person_name: str, side: str, amount: str, currency: str) -> str:
@@ -280,16 +291,23 @@ async def handle_person_debt_callback(callback: CallbackQuery, state: FSMContext
         return
 
     data = await state.get_data()
-    waiting = await state.get_state() == PersonDebt.waiting_currency.state
+    step = await state.get_state()
+    if step == PersonDebt.writing.state:  # второе быстрое нажатие, пока первое пишет
+        await callback.answer("⏳ Уже записываю…")
+        return
+    waiting = step == PersonDebt.waiting_currency.state
     if not waiting or not {"side", "amount", "person_name"} <= data.keys():
         await callback.message.edit_text("⏳ Шаг устарел — начни заново: /debts", reply_markup=None)
         await callback.answer()
         return
 
     currency = callback.data.split(":", 2)[2]
+    # до первого обращения к базе: обновления разбираются параллельно, а здесь ещё нет точки переключения
+    await state.set_state(PersonDebt.writing)
     try:
         text = await _write(callback.from_user.id, data["person_name"], data["side"], data["amount"], currency)
-    except DebtServiceError as error:  # база та же, состояние то же: можно выбрать другую валюту или «Отмена»
+    except DebtServiceError as error:  # база та же, шаг валюты снова: можно выбрать другую валюту или «Отмена»
+        await state.set_state(PersonDebt.waiting_currency)
         await callback.message.answer(
             f"❌ {escape(str(error))}\nВыбери другую валюту или нажми «Отмена».",
             reply_markup=callback.message.reply_markup,
