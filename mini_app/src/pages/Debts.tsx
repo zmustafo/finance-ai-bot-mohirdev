@@ -2,179 +2,13 @@ import { useEffect, useState, useCallback } from 'react'
 import { haptic } from '../utils/haptic'
 import { ListSkeleton } from '../components/Skeleton'
 import { motion, AnimatePresence } from 'framer-motion'
-import { getPersons, getPersonDetail, addDebtTx, createPerson, deleteTransaction, updateTransaction, deletePerson, generateDebtReport } from '../api/client'
+import { getPersonDetail, addDebtTx, createPerson, deleteTransaction, updateTransaction, deletePerson, generateDebtReport } from '../api/client'
 import { useAppContext } from '../App'
 import { translations } from '../i18n'
-import type { PersonSummary, PersonDetailData, PersonTx } from '../types'
+import type { PersonDetailData, PersonTx } from '../types'
+import List from './debts/List'
 
 const fmt = (n: number) => new Intl.NumberFormat('ru-RU').format(Math.round(n))
-
-/* ═══════════════════════════════════════════════════════
-   ГЛАВНАЯ СТРАНИЦА: Список уникальных должников
-═══════════════════════════════════════════════════════ */
-function PersonListPage({ onSelect }: { onSelect: (name: string) => void }) {
-  const { lang } = useAppContext()
-  const t = translations[lang].debts
-  const [persons, setPersons] = useState<PersonSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [sheet, setSheet] = useState(false)
-
-  const load = useCallback(() => {
-    setLoading(true)
-    getPersons().then(setPersons).finally(() => setLoading(false))
-  }, [])
-
-  useEffect(() => { load() }, [load])
-
-  // Итоги по всем
-  const totals: Record<string, { they_owe: number; i_owe: number }> = {}
-  persons.forEach(p => {
-    Object.entries(p.they_owe).forEach(([cur, amt]) => {
-      if (!totals[cur]) totals[cur] = { they_owe: 0, i_owe: 0 }
-      totals[cur].they_owe += amt
-    })
-    Object.entries(p.i_owe).forEach(([cur, amt]) => {
-      if (!totals[cur]) totals[cur] = { they_owe: 0, i_owe: 0 }
-      totals[cur].i_owe += amt
-    })
-  })
-
-  const mainCur    = Object.keys(totals)[0] || 'UZS'
-  const totalTheyOwe = totals[mainCur]?.they_owe ?? 0
-  const totalIOwe    = totals[mainCur]?.i_owe ?? 0
-  const netTotal     = totalTheyOwe - totalIOwe
-
-  return (
-    <div style={{ paddingBottom: 8 }}>
-      <AnimatePresence>
-        {sheet && (
-          <AddDebtSheet
-            onClose={() => setSheet(false)}
-            onSuccess={() => { setSheet(false); load() }}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* Шапка */}
-      <div style={{ padding: 'calc(var(--safe-top, 0px) + 16px) 20px 12px' }}>
-        <div style={{ marginBottom: 16 }}>
-          <p style={{ fontSize: 20, fontWeight: 700 }}>{t.title}</p>
-        </div>
-
-        {/* FAB — добавить долг */}
-        <motion.button
-          whileTap={{ scale: 0.9 }}
-          onClick={() => setSheet(true)}
-          style={{
-            position: 'fixed', bottom: 80, right: 20,
-            width: 52, height: 52, borderRadius: '50%',
-            background: 'linear-gradient(135deg, #5B6EFE, #7C8FFE)',
-            border: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 4px 20px rgba(91,110,254,0.5)',
-            zIndex: 90,
-          }}
-        >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-            <path d="M12 5v14M5 12h14" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
-          </svg>
-        </motion.button>
-
-        {/* Единый чистый баланс */}
-        <div style={{
-          background: netTotal >= 0 ? 'var(--green-bg)' : 'var(--red-bg)',
-          border: `1px solid ${netTotal >= 0 ? 'rgba(0,212,170,0.2)' : 'rgba(255,71,87,0.2)'}`,
-          borderRadius: 16, padding: '16px 18px', marginBottom: 8,
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        }}>
-          <div>
-            <p style={{ fontSize: 12, color: netTotal >= 0 ? 'rgba(0,212,170,0.7)' : 'rgba(255,71,87,0.7)', marginBottom: 4, fontWeight: 600 }}>
-              {netTotal >= 0 ? t.theyOweMe : t.iOwe}
-            </p>
-            <p style={{ fontSize: 28, fontWeight: 800, color: netTotal >= 0 ? 'var(--green)' : 'var(--red)' }}>
-              {fmt(Math.abs(netTotal))}
-            </p>
-            <p style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 3 }}>{mainCur}</p>
-          </div>
-          {totalTheyOwe > 0 && totalIOwe > 0 && (
-            <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-3)' }}>
-              <p>+{fmt(totalTheyOwe)} {t.meHint}</p>
-              <p style={{ marginTop: 4 }}>−{fmt(totalIOwe)} {t.themHint}</p>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div style={{ padding: '0 16px' }}>
-        {loading ? (
-          <ListSkeleton rows={4} />
-        ) : persons.length === 0 ? (
-          <Empty icon="🤝" text={t.noDebtors} />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {persons.map(p => {
-              const theyOweUZS = p.they_owe['UZS'] ?? p.they_owe[Object.keys(p.they_owe)[0]] ?? 0
-              const iOweUZS    = p.i_owe['UZS']    ?? p.i_owe[Object.keys(p.i_owe)[0]]       ?? 0
-              const net        = theyOweUZS - iOweUZS
-              const netCur     = Object.keys(p.they_owe)[0] || Object.keys(p.i_owe)[0] || 'UZS'
-              const isPositive = net >= 0
-              const initials   = p.person_name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
-
-              return (
-                <motion.button
-                  key={p.person_name}
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => onSelect(p.person_name)}
-                  style={{
-                    width: '100%', background: 'var(--surface)',
-                    border: '1px solid var(--border)', borderRadius: 18,
-                    padding: '14px 16px', cursor: 'pointer', textAlign: 'left',
-                    display: 'flex', alignItems: 'center', gap: 12,
-                  }}
-                >
-                  {/* Аватар с инициалами */}
-                  <div style={{
-                    width: 46, height: 46, borderRadius: 14, flexShrink: 0,
-                    background: isPositive ? 'var(--green-bg)' : 'var(--red-bg)',
-                    border: `1px solid ${isPositive ? 'rgba(0,212,170,0.3)' : 'rgba(255,71,87,0.3)'}`,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 16, fontWeight: 700,
-                    color: isPositive ? 'var(--green)' : 'var(--red)',
-                  }}>
-                    {initials}
-                  </div>
-
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)', marginBottom: 3 }}>
-                      {p.person_name}
-                    </p>
-                    <p style={{ fontSize: 12, color: 'var(--text-3)' }}>
-                      {p.active_count > 0 ? t.activeCount(p.active_count) : t.allClosed}
-                    </p>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {net !== 0 && (
-                      <div style={{ textAlign: 'right' }}>
-                        <p style={{ fontSize: 15, fontWeight: 700, color: isPositive ? 'var(--green)' : 'var(--red)' }}>
-                          {isPositive ? '+' : ''}{fmt(net)}
-                        </p>
-                        <p style={{ fontSize: 10, color: 'var(--text-3)' }}>{netCur}</p>
-                      </div>
-                    )}
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style={{ opacity: 0.35, flexShrink: 0 }}>
-                      <path d="M9 18l6-6-6-6" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </div>
-                </motion.button>
-              )
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
 
 /* ═══════════════════════════════════════════════════════
    ДЕТАЛЬНАЯ СТРАНИЦА: История с конкретным человеком
@@ -600,8 +434,19 @@ function EditTxSheet({ tx, onClose, onSuccess }: { tx: PersonTx; onClose: () => 
 ═══════════════════════════════════════════════════════ */
 export default function Debts() {
   const [selected, setSelected] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [listKey, setListKey] = useState(0)  // новый ключ — список загружается заново после «Сохранить»
 
   return (
+    <>
+    <AnimatePresence>
+      {adding && (
+        <AddDebtSheet
+          onClose={() => setAdding(false)}
+          onSuccess={() => { setAdding(false); setListKey(k => k + 1) }}
+        />
+      )}
+    </AnimatePresence>
     <AnimatePresence mode="wait">
       {selected === null ? (
         <motion.div
@@ -611,7 +456,7 @@ export default function Debts() {
           exit={{ opacity: 0, x: -20 }}
           transition={{ duration: 0.2 }}
         >
-          <PersonListPage onSelect={name => setSelected(name)} />
+          <List key={listKey} onSelect={name => setSelected(name)} onAdd={() => setAdding(true)} />
         </motion.div>
       ) : (
         <motion.div
@@ -625,6 +470,7 @@ export default function Debts() {
         </motion.div>
       )}
     </AnimatePresence>
+    </>
   )
 }
 

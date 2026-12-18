@@ -48,6 +48,10 @@
   --tooltip-text: #0D1117;
 }
 
+/* Тёмный текст на цветном фоне (--accent, --green, --red): белый на --accent — 4.11:1, ниже 4.5:1 (docs/design/README.md) */
+:root { --ink: var(--bg); }
+[data-theme="light"] { --ink: var(--text); }
+
 html, body { height: 100%; }
 
 body {

@@ -1,0 +1,63 @@
+/* Список вкладки «Долги» — по прототипу docs/design/dolgi-prototype.html (классы .top, .totals, .sec, .row, .due, .center, .sk, .bar).
+   Всё под корневым .debts-list; цвета — только токены index.css, тёмный текст на цветном фоне — --ink. */
+
+.debts-list { padding-bottom: 88px; /* высота полосы «Новый долг» над нижним меню */ }
+.debts-list.no-bar { padding-bottom: 24px; }
+.debts-list button { font: inherit; color: inherit; cursor: pointer; }
+.debts-list :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.debts-list .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.debts-list p, .debts-list h1, .debts-list h2, .debts-list ul { margin: 0; }
+
+.debts-list .top { display: flex; align-items: center; padding: calc(var(--safe-top, 0px) + 20px) 16px 14px 20px; min-height: 76px; }
+.debts-list .top h1 { font-size: 22px; font-weight: 800; }
+
+.debts-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.debts-list .dot.they { background: var(--green); }
+.debts-list .dot.me { background: var(--red); }
+.debts-list .cur { font-size: .8em; font-weight: 600; }
+
+.debts-list .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 16px 18px; }
+.debts-list .tot { border-radius: var(--radius-lg); padding: 12px 14px 14px; min-width: 0; }
+.debts-list .tot.they { background: var(--green-bg); box-shadow: inset 0 3px 0 var(--green); }
+.debts-list .tot.me { background: var(--red-bg); box-shadow: inset 0 3px 0 var(--red); }
+.debts-list .tot-h { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.debts-list .tot-amt { font-size: 17px; font-weight: 800; white-space: nowrap; }
+.debts-list .tot-amt + .tot-amt { margin-top: 2px; }
+.debts-list .tot-none { font-size: 15px; font-weight: 600; }
+
+.debts-list .sec { margin: 0 16px 18px; }
+.debts-list .sec h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; margin: 0 4px 8px; }
+.debts-list .rows { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.debts-list .row { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.debts-list .row::before { content: ''; width: 4px; flex: none; background: var(--border-2); }
+.debts-list .row.they::before { background: var(--green); }
+.debts-list .row.me::before { background: var(--red); }
+.debts-list .row-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 40px 1fr auto; grid-template-areas: "ava name amts" "ava due due"; column-gap: 10px; row-gap: 4px; align-items: center; padding: 12px; background: none; border: 0; text-align: left; min-height: 64px; }
+.debts-list .ava { grid-area: ava; width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; background: var(--surface-2); }
+.debts-list .row.they .ava { background: var(--green-bg); }
+.debts-list .row.me .ava { background: var(--red-bg); }
+.debts-list .name { grid-area: name; font-size: 15px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.debts-list .amts { grid-area: amts; text-align: right; display: flex; flex-direction: column; gap: 2px; }
+.debts-list .amt { font-size: 15px; font-weight: 800; white-space: nowrap; }
+.debts-list .sub { grid-area: due; font-size: 12px; color: var(--text-2); }
+
+.debts-list .due { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.debts-list .due-over { background: var(--red-bg); color: var(--text); }
+.debts-list .due-today { background: var(--gold-bg); color: var(--text); }
+
+.debts-list .center { text-align: center; padding: 56px 28px 0; }
+.debts-list .center .big { font-size: 48px; line-height: 1; }
+.debts-list .center h2 { font-size: 19px; font-weight: 800; margin-top: 14px; }
+.debts-list .center p { font-size: 15px; color: var(--text-2); margin-top: 8px; line-height: 1.45; }
+.debts-list .center .code { font-size: 13px; }
+
+.debts-list .btn-main { width: 100%; min-height: 52px; padding: 8px 14px; border: 0; border-radius: var(--radius-lg); background: var(--accent); color: var(--ink); font-size: 16px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.debts-list .btn-main.inline { width: auto; padding: 0 28px; margin-top: 20px; }
+/* Полоса «Новый долг» — над нижним меню (App.tsx: nav высотой 64px, z-index 100) */
+.debts-list .bar { position: fixed; left: 0; right: 0; bottom: 64px; z-index: 90; padding: 12px 16px; background: var(--bg); border-top: 1px solid var(--border-2); }
+
+.debts-list .sk-list { display: flex; flex-direction: column; gap: 8px; margin: 0 16px; }
+.debts-list .sk { height: 68px; border-radius: var(--radius-lg); background: var(--surface-3); animation: debts-pulse 1.2s ease-in-out infinite; }
+.debts-list .sk.wide { height: 96px; }
+@keyframes debts-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .debts-list .sk { animation: none; } }

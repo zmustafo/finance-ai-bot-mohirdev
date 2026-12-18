@@ -1,3 +1,5 @@
+import { plural } from './pages/debts/format'
+
 export type Lang = 'ru' | 'uz'
 
 export const translations = {
@@ -249,6 +251,19 @@ export const translations = {
       confirmDelete: 'Удалить этот платёж?',
       errName: 'Введите название',
       errAmount: 'Введите сумму',
+    },
+    // Список вкладки «Долги» (прототип docs/design/dolgi-prototype.html, словарь S.ru) — новые ключи
+    debtsList: {
+      theyOwe: 'Мне должны', iOwe: 'Я должен', noDebt: 'Без долгов',
+      totals: 'Итого по валютам', nothing: 'нет',
+      emptyTitle: 'Долгов пока нет',
+      emptyHint: 'Запишите долг кнопкой ниже или скажите боту голосом или текстом.',
+      errTitle: 'Не удалось загрузить долги',
+      errHint: 'Проверьте интернет и попробуйте ещё раз. Записи не пропали — они на сервере.',
+      retry: 'Повторить', loading: 'Загрузка…',
+      dueLeft: (n: number) => `осталось ${n} ${plural(n, 'день', 'дня', 'дней')}`,
+      dueToday: 'срок сегодня',
+      dueOver: (n: number) => `просрочено на ${n} ${plural(n, 'день', 'дня', 'дней')}`,
     },
   },
   uz: {
@@ -524,6 +539,19 @@ export const translations = {
       confirmDelete: 'Bu to\'lovni o\'chirish?',
       errName: 'Nomni kiriting',
       errAmount: 'Miqdorni kiriting',
+    },
+    // Список вкладки «Долги» (прототип, словарь S.uz; узбекский проверяет владелец) — новые ключи
+    debtsList: {
+      theyOwe: 'Menga qarzdor', iOwe: 'Men qarzdorman', noDebt: "Qarzi yo'q",
+      totals: "Valyutalar bo'yicha jami", nothing: "yo'q",
+      emptyTitle: "Hozircha qarzlar yo'q",
+      emptyHint: 'Qarzni pastdagi tugma bilan yozing yoki botga ovozli yoxud matnli xabar yuboring.',
+      errTitle: "Qarzlarni yuklab bo'lmadi",
+      errHint: "Internetni tekshirib, qayta urinib ko'ring. Yozuvlar yo'qolmagan — ular serverda.",
+      retry: 'Qayta urinish', loading: 'Yuklanmoqda…',
+      dueLeft: (n: number) => `${n} kun qoldi`,
+      dueToday: 'muddat — bugun',
+      dueOver: (n: number) => `muddati ${n} kun o'tdi`,
     },
   },
 }
