@@ -13,12 +13,48 @@ from bot.keyboards.confirm import (
 )
 from bot.states.debt import PersonDebt
 from core.ai.parser import format_amount
-from core.services.debts import CURRENCIES, DebtServiceError, debt_totals, issue_debt, repay_debts
+from core.services.debts import (
+    CURRENCIES, DebtServiceError, Person, debt_totals, issue_debt, list_people, person_history, repay_debts,
+)
 from db.base import async_session_maker
 from db.models.debt import DebtDirection
-from db.repositories.debt_repo import DebtRepository
+from db.repositories.user_repo import UserRepository
 
 router = Router()
+
+# ── Тексты /debts и карточки человека по users.lang; узбекские — подряд, чтобы владелец прочитал и поправил ──
+_T = {
+    "ru": {
+        "empty": "🤝 Долгов пока нет.",
+        "title": "🤝 <b>Долги:</b>",
+        "they_owe": "Мне должны",
+        "i_owe": "Я должен",
+        "choose": "Выбери человека:",
+        "no_debt": "✅ Долгов нет",
+        "history": "Последние операции:",
+        "no_history": "Операций нет",
+        "reopen": "Список устарел — открой /debts заново",
+        "income": "📥 Приход",
+        "expense": "📤 Расход",
+        "back": "◀️ Назад",
+    },
+    "uz": {
+        "empty": "🤝 Hozircha qarzlar yo'q.",
+        "title": "🤝 <b>Qarzlar:</b>",
+        "they_owe": "Menga qarzdor",
+        "i_owe": "Men qarzdorman",
+        "choose": "Odamni tanlang:",
+        "no_debt": "✅ Qarz yo'q",
+        "history": "Oxirgi amallar:",
+        "no_history": "Amallar yo'q",
+        "reopen": "Ro'yxat eskirgan — /debts ni qaytadan oching",
+        "income": "📥 Kirim",
+        "expense": "📤 Chiqim",
+        "back": "◀️ Orqaga",
+    },
+}
+_SIGNS = {"they_owe": "📥", "i_owe": "📤"}
+_HISTORY_SIZE = 5  # сколько последних операций в карточке
 
 
 async def save_debt_from_parsed(callback: CallbackQuery, parsed: dict):
@@ -64,47 +100,56 @@ async def save_debt_from_parsed(callback: CallbackQuery, parsed: dict):
     await callback.answer()
 
 
-async def _show_persons_list(user_id: int, target: Message | CallbackQuery):
-    """Показывает список людей (общий метод для message и callback)."""
+async def _lang(session, user_id: int) -> dict:
+    """Тексты на языке пользователя; нет записи users или язык неизвестен — русский."""
+    user = await UserRepository(session).get_by_telegram_id(user_id)
+    return _T.get(user.lang if user else "ru", _T["ru"])
+
+
+def _totals_lines(totals: dict, t: dict) -> list[str]:
+    """Строка на каждую пару «направление, валюта» с остатком: валюты не складываются; порядок — CURRENCIES,
+    старые коды — после них."""
+    order = sorted(totals, key=lambda key: (key[1] not in CURRENCIES, CURRENCIES.index(key[1])
+                                            if key[1] in CURRENCIES else 0, key[1]))
+    return [f"{_SIGNS[direction]} {t[direction]}: <b>{format_amount(totals[d, currency], currency)}</b>"
+            for direction in _SIGNS for d, currency in order if d == direction and totals[d, currency] > 0]
+
+
+async def _show_persons_list(user_id: int, target: Message | CallbackQuery, state: FSMContext | None):
+    """Список людей из list_people; имена по номерам кнопок — в данных состояния (без state — не сохраняются)."""
     async with async_session_maker() as session:
-        repo = DebtRepository(session)
-        persons = await repo.get_persons_summary(user_id)
+        t = await _lang(session, user_id)
+        people = await list_people(session, user_id=user_id)
+    if state is not None:
+        await state.update_data(people=[person.name for person in people])
 
-    if not persons:
-        text = "🤝 Долгов пока нет."
-        if isinstance(target, CallbackQuery):
-            await target.message.edit_text(text, reply_markup=None)
-            await target.answer()
-        else:
-            await target.answer(text)
-        return
-
-    they_owe_total = sum(
-        sum(p["they_owe"].values()) for p in persons
-    )
-    i_owe_total = sum(
-        sum(p["i_owe"].values()) for p in persons
-    )
-
-    lines = ["🤝 <b>Долги:</b>\n"]
-    if they_owe_total > 0:
-        lines.append(f"📥 Мне должны: <b>{they_owe_total:,.0f} сум</b>")
-    if i_owe_total > 0:
-        lines.append(f"📤 Я должен: <b>{i_owe_total:,.0f} сум</b>")
-    lines.append("\nВыбери человека:")
-
-    kb = person_list_keyboard(persons)
-    if isinstance(target, CallbackQuery):
-        await target.message.edit_text("\n".join(lines), parse_mode="HTML", reply_markup=kb)
-        await target.answer()
+    reply = target.message.edit_text if isinstance(target, CallbackQuery) else target.answer
+    if not people:
+        await reply(t["empty"], reply_markup=None)
     else:
-        await target.answer("\n".join(lines), parse_mode="HTML", reply_markup=kb)
+        totals: dict = {}
+        for person in people:
+            for key, left in person.totals.items():
+                totals[key] = totals.get(key, 0) + left
+        text = "\n".join([t["title"], "", *_totals_lines(totals, t), "", t["choose"]])
+        await reply(text, parse_mode="HTML", reply_markup=person_list_keyboard(people))
+    if isinstance(target, CallbackQuery):
+        await target.answer()
+
+
+def _card_text(person: Person, history: list, t: dict) -> str:
+    """Карточка: остатки по валютам и последние операции из person_history."""
+    lines = [f"👤 <b>{escape(person.name)}</b>", "", *(_totals_lines(person.totals, t) or [t["no_debt"]]),
+             "", t["history"]]
+    lines += [f"• {op.date:%d.%m.%Y} {escape(op.category or '')} {format_amount(op.amount, op.currency)}"
+              for op in history[:_HISTORY_SIZE]] or [t["no_history"]]
+    return "\n".join(lines)
 
 
 @router.message(Command("debts"))
 @router.message(F.text == "🤝 Долги")
-async def cmd_debts(message: Message):
-    await _show_persons_list(message.from_user.id, message)
+async def cmd_debts(message: Message, state: FSMContext | None = None):
+    await _show_persons_list(message.from_user.id, message, state)
 
 
 @router.callback_query(F.data.startswith("person:"))
@@ -115,49 +160,29 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
 
     # ── Назад к списку людей ──────────────────────────────
     if action == "list":
-        await _show_persons_list(user_id, callback)
+        await _show_persons_list(user_id, callback, state)
         return
 
-    idx = int(parts[2]) if len(parts) > 2 else 0
-
-    # Получаем актуальный список людей и находим нужного по индексу
-    async with async_session_maker() as session:
-        repo = DebtRepository(session)
-        persons = await repo.get_persons_summary(user_id)
-
-    if idx >= len(persons):
-        await callback.answer("Человек не найден", show_alert=True)
+    # Человек — из списка, сохранённого при показе: база могла измениться, номер кнопки — нет
+    names = (await state.get_data()).get("people") or []
+    idx = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else len(names)
+    if idx >= len(names):
+        async with async_session_maker() as session:
+            t = await _lang(session, user_id)
+        await callback.answer(t["reopen"], show_alert=True)
         return
-
-    person = persons[idx]
-    person_name = person["person_name"]
+    person_name = names[idx]
 
     # ── Просмотр человека ─────────────────────────────────
     if action == "view":
-        they_owe = sum(person["they_owe"].values())
-        i_owe = sum(person["i_owe"].values())
-        net = they_owe - i_owe
-        currency = (
-            next(iter(person["they_owe"])) or
-            next(iter(person["i_owe"]), "UZS")
-        )
-
-        if net > 0:
-            balance_line = f"📥 Мне должны: <b>{net:,.0f} {escape(currency)}</b>"
-        elif net < 0:
-            balance_line = f"📤 Я должен: <b>{abs(net):,.0f} {escape(currency)}</b>"
-        else:
-            balance_line = "✅ Баланс нулевой"
-
-        active = person["active_count"]
-        text = (
-            f"👤 <b>{escape(person_name)}</b>\n\n"
-            f"{balance_line}\n"
-            f"📊 Активных долгов: {active}"
-        )
+        async with async_session_maker() as session:
+            t = await _lang(session, user_id)
+            person = next((p for p in await list_people(session, user_id=user_id) if p.name == person_name),
+                          Person(person_name, {}, {}, ()))
+            history = await person_history(session, user_id=user_id, person_name=person_name)
         await callback.message.edit_text(
-            text, parse_mode="HTML",
-            reply_markup=person_action_keyboard(idx),
+            _card_text(person, history, t), parse_mode="HTML",
+            reply_markup=person_action_keyboard(idx, t["income"], t["expense"], t["back"]),
         )
         await callback.answer()
         return

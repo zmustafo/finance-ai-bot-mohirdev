@@ -16,6 +16,7 @@ from bot.states.debt import PersonDebt
 from conftest import SCENARIO_USER
 from core.ai.parser import _validate_parsed, format_confirmation_text
 from core.services import debts as service
+from db.models import User
 from test_debt_service import USER, add_old_debt, assert_one_truth, database, fetch
 
 pytestmark = pytest.mark.anyio
@@ -391,3 +392,111 @@ async def test_message_on_currency_step_asks_for_button(bot_db, fresh_engine, sc
     assert await state.get_data() == {"person_name": "Сардор", "side": "income", "amount": "10"}
     assert len(await open_debts(fresh_engine)) == 1
 
+
+
+# --- C3: /debts и карточка человека читают list_people и person_history; суммы — format_amount -------------
+
+async def show_list(state: FSMContext) -> MagicMock:
+    """/debts: список людей; номера кнопок — в данных состояния."""
+    message = typed("/debts")
+    await bot_debts.cmd_debts(message, state)
+    return message
+
+
+def list_text(message: MagicMock) -> str:
+    return message.answer.call_args.args[0]
+
+
+async def open_card(state: FSMContext, idx: int) -> str:
+    callback = pressed(f"person:view:{idx}")
+    await bot_debts.handle_person_callback(callback, state)
+    return said(callback)
+
+
+def card_index(message: MagicMock, name: str) -> int:
+    return next(int(data.rsplit(":", 1)[1]) for text, data in buttons(message) if name in text)
+
+
+async def test_debts_totals_one_line_per_currency(bot_db, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100000", "UZS")
+    await give(scenario_sessions, "they_owe", "50", "USD", person="Азиз")
+
+    text = list_text(await show_list(person_state()))
+
+    assert [line for line in text.splitlines() if "Мне должны" in line] == \
+        ["📥 Мне должны: <b>100,000 UZS</b>", "📥 Мне должны: <b>50 USD</b>"]
+    assert "сум" not in text and "100,050" not in text
+
+
+async def test_fraction_shown_in_list_and_card(bot_db, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "12.50", "USD")
+    state = person_state()
+
+    message = await show_list(state)
+
+    assert "12.50 USD" in list_text(message)
+    assert "12.50 USD" in buttons(message)[0][0]
+    assert "12.50 USD" in await open_card(state, 0)
+
+
+async def test_card_opens_for_i_owe_only_and_without_debt(bot_db, scenario_sessions):
+    await give(scenario_sessions, "i_owe", "100", "USD")
+    await give(scenario_sessions, "they_owe", "100", "UZS", person="Ольга")
+    async with scenario_sessions() as session:
+        await service.repay_debts(session, user_id=SCENARIO_USER, direction="they_owe", person_name="Ольга",
+                                  amount=Decimal("100"), currency="UZS")
+    state = person_state()
+    message = await show_list(state)
+
+    i_owe = await open_card(state, card_index(message, "Сардор"))
+    no_debt = await open_card(state, card_index(message, "Ольга"))
+
+    assert "Я должен: <b>100 USD</b>" in i_owe
+    assert "Долгов нет" in no_debt and "100 UZS" in no_debt  # остатка нет, операции видны
+
+
+async def test_button_opens_person_from_shown_list(bot_db, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100", "USD")
+    state = person_state()
+    await show_list(state)
+    await give(scenario_sessions, "they_owe", "5", "USD", person="Азиз")  # по алфавиту встаёт первым
+
+    assert "Сардор" in await open_card(state, 0)
+
+
+async def test_button_without_saved_list_asks_to_reopen(bot_db, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100", "USD")
+    callback = pressed("person:view:0")
+
+    await bot_debts.handle_person_callback(callback, person_state())
+
+    assert "/debts заново" in callback.answer.call_args.args[0]
+    callback.message.edit_text.assert_not_called()
+
+
+async def test_name_escaped_in_list_and_card(bot_db, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100", "USD", person="<b>&")
+    state = person_state()
+
+    message = await show_list(state)
+    card = await open_card(state, 0)
+
+    assert "<b>&" not in list_text(message)
+    assert buttons(message)[0][0].startswith("📥 <b>&")  # текст кнопки Telegram не разбирает как HTML
+    assert "👤 <b>&lt;b&gt;&amp;</b>" in card and "<b><b>" not in card and "<b>&</b>" not in card
+
+
+async def test_uz_texts_from_dictionary(bot_db, scenario_sessions):
+    async with scenario_sessions() as session:
+        session.add(User(telegram_id=SCENARIO_USER, lang="uz"))
+        await session.commit()
+    await give(scenario_sessions, "they_owe", "100", "USD")
+    uz = bot_debts._T["uz"]
+    state = person_state()
+
+    text = list_text(await show_list(state))
+    card = await open_card(state, 0)
+
+    assert uz["title"] in text and uz["they_owe"] in text and uz["choose"] in text
+    assert uz["they_owe"] in card and uz["history"] in card
+    assert "Мне должны" not in text + card

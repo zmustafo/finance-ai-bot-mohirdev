@@ -1,5 +1,7 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from core.ai.parser import format_amount
+
 
 def confirm_keyboard(item_type: str = "transaction") -> InlineKeyboardMarkup:
     """Карточка подтверждения: Записать / Изменить / Отмена."""
@@ -12,32 +14,27 @@ def confirm_keyboard(item_type: str = "transaction") -> InlineKeyboardMarkup:
     ])
 
 
-def person_list_keyboard(persons: list) -> InlineKeyboardMarkup:
-    """Список людей с кнопками."""
+def person_list_keyboard(people: list) -> InlineKeyboardMarkup:
+    """Список людей (Person сервиса долгов): имя и остатки по валютам, без суммирования; кнопка несёт номер."""
     buttons = []
-    for idx, person in enumerate(persons):
-        name = person["person_name"]
-        they_owe = sum(person["they_owe"].values())
-        i_owe = sum(person["i_owe"].values())
-        net = they_owe - i_owe
-        sign = "📥" if net >= 0 else "📤"
-        buttons.append([
-            InlineKeyboardButton(
-                text=f"{sign} {name} | {abs(net):,.0f}",
-                callback_data=f"person:view:{idx}",
-            )
-        ])
+    for idx, person in enumerate(people):
+        totals = " · ".join(f"{'📥' if direction == 'they_owe' else '📤'} {format_amount(left, currency)}"
+                            for (direction, currency), left in sorted(person.totals.items()) if left > 0)
+        sign = "📤" if person.totals and all(d == "i_owe" for d, _ in person.totals) else "📥"
+        buttons.append([InlineKeyboardButton(text=f"{sign} {person.name} | {totals or '0'}",
+                                             callback_data=f"person:view:{idx}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def person_action_keyboard(idx: int) -> InlineKeyboardMarkup:
-    """Действия с человеком: Приход / Расход / Назад."""
+def person_action_keyboard(idx: int, income: str = "📥 Приход", expense: str = "📤 Расход",
+                           back: str = "◀️ Назад") -> InlineKeyboardMarkup:
+    """Действия с человеком: Приход / Расход / Назад; подписи — готовые строки на языке пользователя."""
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="📥 Приход", callback_data=f"person:income:{idx}"),
-            InlineKeyboardButton(text="📤 Расход", callback_data=f"person:expense:{idx}"),
+            InlineKeyboardButton(text=income, callback_data=f"person:income:{idx}"),
+            InlineKeyboardButton(text=expense, callback_data=f"person:expense:{idx}"),
         ],
-        [InlineKeyboardButton(text="◀️ Назад", callback_data="person:list")],
+        [InlineKeyboardButton(text=back, callback_data="person:list")],
     ])
 
 
