@@ -1,14 +1,16 @@
-from datetime import datetime
-from typing import Optional
-
-from core.utils.tz import now_tashkent
+from datetime import date, datetime, time
+from decimal import Decimal
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, NaiveDatetime, StringConstraints, field_validator, model_validator
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_db, get_owner_id
+from core.services import debts as service
+from core.services.debts import Currency, Direction, DebtServiceError
+from db.models import DebtLink
 from db.models.debt import Debt
 from db.models.transaction import Transaction as TxModel
 from db.repositories.debt_repo import DebtRepository
@@ -22,6 +24,21 @@ AUTO_SOURCES = ("debt_given", "debt_taken", "debt_returned", "debt_paid")
 _MAX_AMOUNT = 1_000_000_000
 _ALLOWED_DIRECTIONS = {"i_owe", "they_owe"}
 _ALLOWED_ACTIONS = {"give", "take", "receive_return", "my_return"}
+_ISSUES = {"give": "they_owe", "take": "i_owe"}  # действие add_tx → направление долга
+_RETURNS = {"receive_return": "they_owe", "my_return": "i_owe"}
+
+# Суммы — Decimal до двух знаков: float на пути в базу теряет копейки (договор API, раздел «Долги»)
+Amount = Annotated[Decimal, Field(gt=0, le=_MAX_AMOUNT, decimal_places=2)]
+PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+async def _service(call, db: AsyncSession, **params):
+    """Запись через сервис долгов; его отказ — 409 с его текстом. Различие 404 и 409 по типу отказа — после
+    подклассов DebtServiceError в сервисе."""
+    try:
+        return await call(db, **params)
+    except DebtServiceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 class PersonCreate(BaseModel):
@@ -30,11 +47,11 @@ class PersonCreate(BaseModel):
 
 class DebtCreate(BaseModel):
     direction: str
-    person_name: str = Field(..., min_length=1, max_length=200)
-    amount: float = Field(..., gt=0, le=_MAX_AMOUNT)
-    currency: str = Field("UZS", max_length=10)
+    person_name: PersonName
+    amount: Amount
+    currency: Currency = "UZS"
     description: str | None = Field(None, max_length=500)
-    due_date: str | None = None
+    due_date: date | None = None
 
     @field_validator("direction")
     @classmethod
@@ -45,8 +62,13 @@ class DebtCreate(BaseModel):
 
 
 class DebtPayBody(BaseModel):
-    amount: float | None = Field(None, gt=0, le=_MAX_AMOUNT)
-    person_name: str | None = Field(None, max_length=200)
+    amount: Amount | None = None
+    person_name: str | None = Field(None, max_length=200)  # не читается: возврат пишется на человека этого долга
+
+
+class PersonClose(BaseModel):
+    direction: Direction
+    currency: Currency
 
 
 def _fmt(d) -> dict:
@@ -198,12 +220,12 @@ async def get_person_detail(
 
 
 class DebtTxCreate(BaseModel):
-    person_name: str = Field(..., min_length=1, max_length=200)
+    person_name: PersonName
     action: str
-    amount: float = Field(..., gt=0, le=_MAX_AMOUNT)
-    currency: str = Field("UZS", max_length=10)
+    amount: Amount
+    currency: str = Field("UZS", max_length=3)  # возврат — и по старому долгу с кодом не из списка
     description: str | None = Field(None, max_length=500)
-    date: str | None = None
+    date: NaiveDatetime | None = None
 
     @field_validator("action")
     @classmethod
@@ -211,6 +233,12 @@ class DebtTxCreate(BaseModel):
         if v not in _ALLOWED_ACTIONS:
             raise ValueError(f"action must be one of {_ALLOWED_ACTIONS}")
         return v
+
+    @model_validator(mode="after")
+    def issue_currency(self):
+        if self.action in _ISSUES and self.currency not in service.CURRENCIES:
+            raise ValueError(f"currency of a new debt must be one of {service.CURRENCIES}")
+        return self
 
 
 _ACTION_MAP = {
@@ -227,27 +255,19 @@ async def add_debt_tx(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    """Создаёт одну транзакцию для долговой операции. Баланс считается из транзакций на фронте."""
-    if body.action not in _ACTION_MAP:
-        raise HTTPException(status_code=400, detail="Unknown action")
-    tx_type, source, category = _ACTION_MAP[body.action]
-    try:
-        dt = datetime.fromisoformat(body.date) if body.date else now_tashkent()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date format. Use ISO 8601.")
-    tx_repo = TransactionRepository(db)
-    tx = await tx_repo.create(
-        user_id=user_id,
-        type=tx_type,
-        amount=body.amount,
-        currency=body.currency,
-        category=category,
-        description=body.description,
-        source=source,
-        person_name=body.person_name,
-        date=dt,
-    )
-    return {"id": tx.id}
+    """Долговая операция экрана «Долги» через сервис: выдача — новый долг, возврат — по самым старым долгам
+    человека в этой валюте и направлении. Ответ — номер операции."""
+    params = dict(user_id=user_id, person_name=body.person_name, amount=body.amount, currency=body.currency,
+                  description=body.description)
+    if body.action in _ISSUES:
+        debt = await _service(service.issue_debt, db, direction=_ISSUES[body.action], **params)
+        tx_id = await db.scalar(select(DebtLink.transaction_id).where(DebtLink.debt_id == debt.id))
+    else:
+        tx_id = (await _service(service.repay_debts, db, direction=_RETURNS[body.action], **params)).id
+    if body.date is not None:
+        # shortcut: у сервиса нет параметра даты — дата ставится второй записью; добавят в сервис — передавать туда
+        await _service(service.edit_operation, db, user_id=user_id, transaction_id=tx_id, date=body.date)
+    return {"id": tx_id}
 
 
 @router.get("/")
@@ -267,50 +287,10 @@ async def create_debt(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    repo = DebtRepository(db)
-    due = None
-    if body.due_date:
-        try:
-            due = datetime.fromisoformat(body.due_date)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid due_date format. Use ISO 8601.")
-    debt = await repo.create(
-        user_id=user_id,
-        direction=body.direction,
-        person_name=body.person_name,
-        amount=body.amount,
-        currency=body.currency,
-        description=body.description,
-        due_date=due,
-    )
-
-    # Создаём транзакцию при выдаче/получении долга
-    tx_repo = TransactionRepository(db)
-    if body.direction == "they_owe":
-        await tx_repo.create(
-            user_id=user_id,
-            type="expense",
-            amount=body.amount,
-            currency=body.currency,
-            category="Долг выдан",
-            description=body.description,
-            source="debt_given",
-            person_name=body.person_name,
-            date=now_tashkent(),
-        )
-    else:
-        await tx_repo.create(
-            user_id=user_id,
-            type="income",
-            amount=body.amount,
-            currency=body.currency,
-            category="Долг получен",
-            description=body.description,
-            source="debt_taken",
-            person_name=body.person_name,
-            date=now_tashkent(),
-        )
-
+    due = datetime.combine(body.due_date, time()) if body.due_date else None
+    debt = await _service(service.issue_debt, db, user_id=user_id, direction=body.direction,
+                          person_name=body.person_name, amount=body.amount, currency=body.currency,
+                          due_date=due, description=body.description)
     return _fmt(debt)
 
 
@@ -321,46 +301,18 @@ async def pay_debt(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    repo = DebtRepository(db)
-    debt = await repo.get_by_id(debt_id, user_id)
+    """Без суммы — «Закрыть» этот долг; с суммой — возврат по человеку, направлению и валюте этого долга:
+    гасятся самые старые долги человека, не обязательно этот."""
+    debt = await DebtRepository(db).get_by_id(debt_id, user_id)
     if not debt:
         raise HTTPException(status_code=404, detail="Долг не найден")
-
-    remaining = float(debt.amount) - float(debt.paid_amount)
-    pay_amount = body.amount if body.amount is not None else remaining
-    # person_name: явное значение из запроса > из записи долга
-    tx_person_name = body.person_name or debt.person_name
-
-    updated = await repo.mark_returned(debt_id, user_id, body.amount)
-
-    # Создаём транзакцию при погашении
-    tx_repo = TransactionRepository(db)
-    if debt.direction == "they_owe":
-        await tx_repo.create(
-            user_id=user_id,
-            type="income",
-            amount=pay_amount,
-            currency=debt.currency,
-            category="Долг возвращён",
-            description=None,
-            source="debt_returned",
-            person_name=tx_person_name,
-            date=now_tashkent(),
-        )
+    if body.amount is None:
+        await _service(service.close_debt, db, user_id=user_id, debt_id=debt_id)
     else:
-        await tx_repo.create(
-            user_id=user_id,
-            type="expense",
-            amount=pay_amount,
-            currency=debt.currency,
-            category="Долг погашен",
-            description=None,
-            source="debt_paid",
-            person_name=tx_person_name,
-            date=now_tashkent(),
-        )
-
-    return _fmt(updated)
+        await _service(service.repay_debts, db, user_id=user_id, direction=debt.direction,
+                       person_name=debt.person_name, amount=body.amount, currency=debt.currency)
+    await db.refresh(debt)
+    return _fmt(debt)
 
 
 @router.delete("/{debt_id}")
@@ -369,10 +321,9 @@ async def delete_debt(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    repo = DebtRepository(db)
-    deleted = await repo.delete(debt_id, user_id)
-    if not deleted:
+    if not await DebtRepository(db).get_by_id(debt_id, user_id):
         raise HTTPException(status_code=404, detail="Долг не найден")
+    await _service(service.delete_debt, db, user_id=user_id, debt_id=debt_id)
     return {"deleted": True}
 
 
@@ -383,15 +334,18 @@ async def delete_person(
     user_id: int = Depends(get_owner_id),
 ):
     """Удаляет человека только если нет транзакций и нет долговых операций."""
-    tx_repo = TransactionRepository(db)
-    txs = await tx_repo.get_by_person(user_id, person_name)
-    debt_repo = DebtRepository(db)
-    debts = await debt_repo.get_by_person(user_id, person_name)
-    # non-anchor debts: записи с amount > 0 (реальные операции, не якорные)
-    non_anchor = [d for d in debts if float(d.amount) > 0]
-    if txs or non_anchor:
-        raise HTTPException(status_code=400, detail="Нельзя удалить: есть история транзакций")
-    for d in debts:
-        d.is_active = False
-    await db.commit()
+    await _service(service.delete_person, db, user_id=user_id, person_name=person_name)
     return {"deleted": True}
+
+
+@router.post("/persons/{person_name}/close")
+async def close_person(
+    person_name: str,
+    body: PersonClose,
+    db: AsyncSession = Depends(get_db),
+    user_id: int = Depends(get_owner_id),
+):
+    """«Закрыть» весь остаток человека в этой валюте и направлении: одна операция возврата."""
+    operation = await _service(service.close_person_debts, db, user_id=user_id, person_name=person_name,
+                               direction=body.direction, currency=body.currency)
+    return {"id": operation.id, "amount": float(operation.amount), "currency": operation.currency}

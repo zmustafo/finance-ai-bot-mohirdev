@@ -6,9 +6,13 @@ from core.utils.tz import now_tashkent, today_tashkent
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_db, get_owner_id
+from api.routers.debts import _service
+from core.services import debts as debt_service
+from db.models import DebtLink
 from db.repositories.transaction_repo import TransactionRepository
 
 router = APIRouter()
@@ -167,6 +171,10 @@ async def delete_transaction(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
+    if await db.scalar(select(DebtLink.id).where(DebtLink.transaction_id == tx_id).limit(1)):
+        # операция со связями с долгами — через сервис: долги пересчитываются (F19); PUT — пока без сервиса
+        await _service(debt_service.delete_operation, db, user_id=user_id, transaction_id=tx_id)
+        return {"deleted": True}
     repo = TransactionRepository(db)
     deleted = await repo.delete(tx_id, user_id)
     return {"deleted": deleted}
