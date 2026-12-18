@@ -6,7 +6,7 @@ scripts/fixtures/screen_states.json. Сервер API, база и бот не �
 
 Файл ответов — в виде договора API (docs/api-debts.md): {status, body}, сроки — метками {{today±N}}, которые стенд
 заменяет датой по местному календарю; "hold": true — ответ не отдаётся, на снимке запрос ещё идёт (состояние loading).
-Служебные ключи состояния: "_base" — взять ответы другого состояния и положить свои поверх; "_wait" — data-state экрана,
+Служебные ключи состояния: "_base" — взять ответы другого состояния (с его "_base") и положить свои поверх; "_wait" — data-state экрана,
 которого ждать (по умолчанию имя состояния); "_steps" — шаги после загрузки по порядку: {"click": селектор}
 (с "at": [x, y] — нажать в этой точке элемента),
 {"fill": селектор, "text": текст}, {"press": клавиша} — действия пользователя, их число печатается; {"expect": выражение JS}
@@ -69,13 +69,18 @@ def fill_dates(text: str, today: date) -> str:
     return TODAY_MARK.sub(lambda m: (today + timedelta(days=int(m.group(1) or 0))).isoformat(), text)
 
 
+def with_base(data: dict, state: str) -> dict:
+    """Ответы состояния поверх его "_base"; у базы может быть своя база (person → list)."""
+    own = data[state]
+    return {**(with_base(data, own["_base"]) if own.get("_base") else {}), **own}
+
+
 def load_responses(path: Path, state: str, lang: str, today: date) -> dict:
     data = json.loads(fill_dates(path.read_text(encoding="utf-8"), today))
     states = [key for key in data if key not in ("_about", "app")]
     if state not in states:
         sys.exit(f"Нет состояния {state!r} в {path.name}: есть {', '.join(states)}")
-    own = data[state]
-    responses = {**data["app"], **data.get(own.get("_base", ""), {}), **own}
+    responses = {**data["app"], **with_base(data, state)}
     settings = "GET /api/users/settings"
     if settings in responses:  # App.tsx берёт язык из настроек пользователя
         entry = responses[settings]
@@ -197,7 +202,7 @@ def run(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python scripts/screen_states.py", description=__doc__.splitlines()[0])
-    parser.add_argument("--state", default="list", help="состояние из файла ответов: list, empty, error, loading")
+    parser.add_argument("--state", default="list", help="состояние из файла ответов: list, empty, error, loading, person, partial_return и др.")
     parser.add_argument("--theme", choices=("light", "dark"), default="light")
     parser.add_argument("--lang", choices=("ru", "uz"), default="ru")
     parser.add_argument("--out", type=Path, default=Path(tempfile.gettempdir()) / "screen_states",

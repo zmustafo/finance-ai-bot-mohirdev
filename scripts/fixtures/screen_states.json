@@ -1,5 +1,5 @@
 {
- "_about": "Ответы API для scripts/screen_states.py в виде договора API этапа 2 (docs/api-debts.md): ключ — «МЕТОД путь» без параметров запроса, значение — {status, body}; \"hold\": true — ответ задержан, на снимке запрос ещё идёт. app — запросы приложения по пути к вкладке «Долги» (главная, настройки, сессия), действуют во всех состояниях; остальные ключи — состояния, их ответы поверх app. Сроки — метки {{today}}, {{today+N}}, {{today-N}}: стенд подставляет дату по местному календарю. Люди вымышленные — из scripts/seed_demo.py; Азиз с долгом в обе стороны и просроченный срок есть только здесь. Состояния листа «Новый долг» (c1_new_debt, c1_invalid, c2_take_usd, add_conflict, add_fail, plus_aziz, esc_focus, add_open) берут ответы списка из list (\"_base\"), ответ POST /api/debts/ — из ответов договора; шаги — \"_steps\", их виды описаны в scripts/screen_states.py.",
+ "_about": "Ответы API для scripts/screen_states.py в виде договора API этапа 2 (docs/api-debts.md): ключ — «МЕТОД путь» без параметров запроса, значение — {status, body}; \"hold\": true — ответ задержан, на снимке запрос ещё идёт. app — запросы приложения по пути к вкладке «Долги» (главная, настройки, сессия), действуют во всех состояниях; остальные ключи — состояния, их ответы поверх app. Сроки — метки {{today}}, {{today+N}}, {{today-N}}: стенд подставляет дату по местному календарю. Люди вымышленные — из scripts/seed_demo.py; Азиз с долгом в обе стороны и просроченный срок есть только здесь. Состояния листа «Новый долг» (c1_new_debt, c1_invalid, c2_take_usd, add_conflict, add_fail, plus_aziz, esc_focus, add_open) берут ответы списка из list (\"_base\"), ответ POST /api/debts/ — из ответов договора; шаги — \"_steps\", их виды описаны в scripts/screen_states.py. Карточка человека и лист «Частично»: person — ответы карточек Тимура и Азиза из ответов договора поверх list; partial_return и partial_too_much — поверх person (\"_base\" может ссылаться на состояние со своим \"_base\"), ответ POST /api/debts/add_tx — из ответов договора.",
  "app": {
   "GET /api/users/settings": {
    "status": 200,
@@ -882,6 +882,336 @@
      "person_name": "Лола",
      "amount": 200000
     }
+   }
+  ]
+ },
+ "person": {
+  "_base": "list",
+  "_wait": "list",
+  "GET /api/debts/persons/Тимур": {
+   "status": 200,
+   "body": {
+    "person_name": "Тимур",
+    "they_owe": {
+     "UZS": 1500000,
+     "USD": 100
+    },
+    "i_owe": {},
+    "due": {
+     "they_owe": {
+      "UZS": "{{today+14}}T00:00:00",
+      "USD": null
+     },
+     "i_owe": {}
+    },
+    "debts": [
+     {
+      "id": 6,
+      "direction": "they_owe",
+      "person_name": "Тимур",
+      "amount": 100,
+      "paid_amount": 0,
+      "currency": "USD",
+      "due_date": null,
+      "status": "active",
+      "description": null
+     },
+     {
+      "id": 3,
+      "direction": "they_owe",
+      "person_name": "Тимур",
+      "amount": 2000000,
+      "paid_amount": 500000,
+      "currency": "UZS",
+      "due_date": "{{today+14}}T00:00:00",
+      "status": "partial",
+      "description": "на ремонт"
+     }
+    ],
+    "transactions": [
+     {
+      "id": 107,
+      "type": "income",
+      "amount": 500000,
+      "currency": "UZS",
+      "category": "Долг возвращён",
+      "description": null,
+      "source": "debt_returned",
+      "date": "{{today-1}}T12:00:00"
+     },
+     {
+      "id": 106,
+      "type": "expense",
+      "amount": 100,
+      "currency": "USD",
+      "category": "Долг выдан",
+      "description": null,
+      "source": "debt_given",
+      "date": "{{today-4}}T12:00:00"
+     },
+     {
+      "id": 103,
+      "type": "expense",
+      "amount": 2000000,
+      "currency": "UZS",
+      "category": "Долг выдан",
+      "description": "на ремонт",
+      "source": "debt_given",
+      "date": "{{today-20}}T12:00:00"
+     }
+    ]
+   }
+  },
+  "GET /api/debts/persons/Азиз": {
+   "status": 200,
+   "body": {
+    "person_name": "Азиз",
+    "they_owe": {
+     "UZS": 200000
+    },
+    "i_owe": {
+     "USD": 12.5
+    },
+    "due": {
+     "they_owe": {
+      "UZS": "{{today+3}}T00:00:00"
+     },
+     "i_owe": {
+      "USD": "{{today-2}}T00:00:00"
+     }
+    },
+    "debts": [
+     {
+      "id": 9,
+      "direction": "i_owe",
+      "person_name": "Азиз",
+      "amount": 12.5,
+      "paid_amount": 0,
+      "currency": "USD",
+      "due_date": "{{today-2}}T00:00:00",
+      "status": "active",
+      "description": null
+     },
+     {
+      "id": 5,
+      "direction": "they_owe",
+      "person_name": "Азиз",
+      "amount": 200000,
+      "paid_amount": 0,
+      "currency": "UZS",
+      "due_date": "{{today+3}}T00:00:00",
+      "status": "active",
+      "description": null
+     }
+    ],
+    "transactions": [
+     {
+      "id": 109,
+      "type": "income",
+      "amount": 12.5,
+      "currency": "USD",
+      "category": "Долг получен",
+      "description": null,
+      "source": "debt_taken",
+      "date": "{{today-6}}T12:00:00"
+     },
+     {
+      "id": 105,
+      "type": "expense",
+      "amount": 200000,
+      "currency": "UZS",
+      "category": "Долг выдан",
+      "description": null,
+      "source": "debt_given",
+      "date": "{{today-8}}T12:00:00"
+     }
+    ]
+   }
+  },
+  "_steps": [
+   {
+    "click": ".row.they:has-text(\"Тимур\") .row-main"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   },
+   {
+    "expect": "document.querySelectorAll('.debts-person .bal').length === 2 && document.querySelectorAll('.debts-person .bal .btn-2').length === 2"
+   },
+   {
+    "expect": "(s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"]')?.innerText ?? '').includes('+1 500 000 UZS')"
+   },
+   {
+    "expect": "(s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"they_owe\"][data-cur=\"USD\"]')?.innerText ?? '').includes('+100 USD')"
+   },
+   {
+    "expect": "!document.querySelector('.debts-person .bal[data-dir=\"i_owe\"]')"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person .acts [data-dir=\"they_owe\"]') && !!document.querySelector('.debts-person .acts [data-dir=\"i_owe\"]')"
+   },
+   {
+    "shot": "timur"
+   },
+   {
+    "click": ".debts-person .back"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-list[data-state=\"list\"]')"
+   },
+   {
+    "click": ".row.they:has-text(\"Азиз\") .row-main"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   },
+   {
+    "expect": "document.querySelectorAll('.debts-person .bal').length === 2 && document.querySelectorAll('.debts-person .bal .btn-2').length === 2"
+   },
+   {
+    "expect": "(s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"]')?.innerText ?? '').includes('+200 000 UZS')"
+   },
+   {
+    "expect": "(s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"i_owe\"][data-cur=\"USD\"]')?.innerText ?? '').includes('−12,5 USD') && !!document.querySelector('.debts-person .bal[data-dir=\"i_owe\"][data-cur=\"USD\"] .due-over')"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person .acts [data-dir=\"they_owe\"]') && !!document.querySelector('.debts-person .acts [data-dir=\"i_owe\"]')"
+   },
+   {
+    "click": ".debts-person .acts [data-dir=\"i_owe\"]"
+   },
+   {
+    "expect": "document.querySelector('#f-name')?.value === 'Азиз' && document.querySelector('.opt[data-dir=\"i_owe\"]').getAttribute('aria-pressed') === 'true' && document.activeElement?.id === 'f-amount'"
+   },
+   {
+    "press": "Escape"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "posts": 0
+   }
+  ]
+ },
+ "partial_return": {
+  "_base": "person",
+  "POST /api/debts/add_tx": {
+   "status": 200,
+   "body": {
+    "id": 120
+   }
+  },
+  "_steps": [
+   {
+    "click": ".row.they:has-text(\"Азиз\") .row-main"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   },
+   {
+    "expect": "document.querySelectorAll('.debts-person .bal').length === 2 && document.querySelectorAll('.debts-person .bal .btn-2').length === 2"
+   },
+   {
+    "click": ".debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"] .btn-2"
+   },
+   {
+    "expect": "document.activeElement && document.activeElement.id === 'f-pamount'"
+   },
+   {
+    "click": ".sheet .chip[data-pct=\"50\"]"
+   },
+   {
+    "expect": "document.querySelector('#f-pamount').value === '100000'"
+   },
+   {
+    "shot": "filled"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "body": {
+     "person_name": "Азиз",
+     "action": "receive_return",
+     "amount": 100000,
+     "currency": "UZS"
+    }
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   }
+  ]
+ },
+ "partial_too_much": {
+  "_base": "person",
+  "POST /api/debts/add_tx": {
+   "status": 409,
+   "body": {
+    "detail": "Возврат больше остатка: осталось 200000.00 UZS"
+   }
+  },
+  "_steps": [
+   {
+    "click": ".row.they:has-text(\"Азиз\") .row-main"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   },
+   {
+    "expect": "document.querySelectorAll('.debts-person .bal').length === 2 && document.querySelectorAll('.debts-person .bal .btn-2').length === 2"
+   },
+   {
+    "click": ".debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"] .btn-2"
+   },
+   {
+    "expect": "document.activeElement && document.activeElement.id === 'f-pamount'"
+   },
+   {
+    "fill": "#f-pamount",
+    "text": "250000"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "document.querySelector('#f-pamount').getAttribute('aria-invalid') === 'true' && !!document.querySelector('#e-pamount')"
+   },
+   {
+    "posts": 0
+   },
+   {
+    "shot": "over"
+   },
+   {
+    "fill": "#f-pamount",
+    "text": "150000"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "(document.querySelector('#e-pamount')?.innerText ?? '').includes('Возврат больше остатка: осталось 200000.00 UZS')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "body": {
+     "person_name": "Азиз",
+     "action": "receive_return",
+     "amount": 150000,
+     "currency": "UZS"
+    }
+   },
+   {
+    "expect": "!!document.querySelector('[role=\"dialog\"]')"
    }
   ]
  }
