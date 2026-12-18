@@ -95,7 +95,8 @@ class NoAccess(RuntimeError):
 def demo_url(url) -> URL:
     """Адрес своей базы для демо-данных; отказ для другого хоста или имени — как проверка в tests/conftest.py —
     и для адреса с параметрами запроса: подключение должно идти туда, куда указывают хост и имя базы. Адрес, который
-    не разобрать, — тоже отказ, и в строке отказа нет адреса: в нём может быть пароль."""
+    не разобрать, — тоже отказ. Строки отказа говорят, что разрешено, и не повторяют частей адреса: в неверно
+    записанном адресе в хосте или имени базы может оказаться кусок пароля."""
     try:
         url = make_url(url)
     except (ArgumentError, ValueError):
@@ -104,9 +105,9 @@ def demo_url(url) -> URL:
     if url.query:
         raise Refused("демо-данные — только по адресу без параметров запроса (?…)")
     if url.host != "127.0.0.1":
-        raise Refused(f"демо-данные — только в базе на 127.0.0.1, а не на {url.host}")
+        raise Refused("демо-данные — только в базе на 127.0.0.1")
     if not ALLOWED_DB_NAME.fullmatch(url.database or ""):
-        raise Refused(f"демо-данные — только в базе finance_demo или finance_test_*, а не {url.database!r}")
+        raise Refused("демо-данные — только в базе finance_demo или finance_test_*")
     return url.set(drivername="postgresql+asyncpg")
 
 

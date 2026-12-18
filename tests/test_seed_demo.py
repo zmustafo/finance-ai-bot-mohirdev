@@ -2,6 +2,7 @@
 пользователей на месте, отказ для чужой базы, адреса с параметрами запроса и адреса, который не разобрать, одна
 понятная строка вместо трассировки, когда к базе не подключиться или не хватает прав, схема при каждом запуске.
 База — своя finance_test_fresh из tests/conftest.py; тест схемы портит свою отдельную базу."""
+import re
 from decimal import Decimal
 
 import pytest
@@ -197,3 +198,21 @@ async def test_existing_database_without_part_of_schema_is_repaired():
         assert "Мне должны: 1 700 000 UZS, 100 USD." in report
     finally:
         await _drop(name)
+
+
+@pytest.mark.parametrize("password, allowed", [
+    ("abc@def/ghi＠jkl", "только в базе на 127.0.0.1"),
+    ("abc@127.0.0.1/def＠ghi", "только в базе finance_demo или finance_test_*"),
+])
+def test_refusal_names_what_is_allowed_without_password_pieces(password, allowed):
+    """Пароль с @, ＠ и / без кодирования ломает адрес: его куски попадают в хост (первый случай) или в имя базы
+    (второй). Отказ говорит, что разрешено, и не повторяет частей адреса — ни одного куска пароля."""
+    url = f"postgresql+asyncpg://postgres:{password}@127.0.0.1:5432/finance_demo"
+
+    with pytest.raises(seed_demo.Refused) as refused:
+        seed_demo.demo_url(url)
+
+    message = str(refused.value)
+    pieces = [piece for piece in re.split("[@＠/]", password) if len(piece) >= 3]
+    assert allowed in message
+    assert [piece for piece in pieces if piece in message] == []
