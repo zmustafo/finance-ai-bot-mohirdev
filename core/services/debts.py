@@ -4,6 +4,7 @@
 Правила — docs/ARCHITECTURE.md, раздел 3, «Правила «одной правды»». Методы db/repositories/
 сами делают commit, поэтому сервис пишет своими запросами в одной сессии.
 """
+import logging
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,6 +18,8 @@ from core.utils.tz import now_tashkent
 from db.models import Debt, DebtLink, DebtLinkRole, DebtStatus, Transaction
 from db.repositories.transaction_repo import TransactionRepository
 
+logger = logging.getLogger(__name__)
+
 Currency = Literal["UZS", "USD", "RUB"]
 CURRENCIES: tuple[str, ...] = get_args(Currency)  # единственный список кодов валют долгов (F5)
 Direction = Literal["they_owe", "i_owe"]
@@ -28,6 +31,10 @@ _CENT = Decimal("0.01")
 _OPEN = (DebtStatus.ACTIVE.value, DebtStatus.PARTIAL.value)  # открытые долги — с остатком
 _EDITABLE = frozenset({"type", "amount", "currency", "category", "description", "date"})  # PUT /api/transactions/{id}
 _CURRENCY_REFUSAL = f"Валюта — одна из {', '.join(CURRENCIES)}"
+_CODE_LENGTH = 3  # debts.currency — String(3)
+_OLD_DEBT_REFUSAL = "Этот долг пока нельзя изменить: по нему есть записи старой версии"
+_NOTHING_TO_REPAY = {"they_owe": "Возвращать нечего: вам не должны в {currency}",
+                     "i_owe": "Возвращать нечего: вы не должны в {currency}"}
 
 # Тип, источник и категория операции — как у Mini App (_ACTION_MAP в api/routers/debts.py)
 _OPERATIONS = {
@@ -66,8 +73,9 @@ def _amount(value) -> Decimal:
 
 def _check_person(direction, person_name, currency, *, any_code: bool = False) -> None:
     """Проверяет ввод человека до первого запроса к базе: валюта, направление, имя. Валюта — из списка; с any_code —
-    любая строка: её сверят с открытыми долгами человека (_open_debts, вопрос 41)."""
-    if not isinstance(currency, str) or (currency not in CURRENCIES and not any_code):
+    любой код до трёх печатных знаков: его сверят с открытыми долгами человека (_open_debts, вопрос 41)."""
+    if (not isinstance(currency, str) or len(currency) > _CODE_LENGTH or not currency.isprintable()
+            or (currency not in CURRENCIES and not any_code)):
         raise DebtServiceError(_CURRENCY_REFUSAL)
     if direction not in DIRECTIONS:
         raise DebtServiceError("Направление — they_owe (мне должны) или i_owe (я должен)")
@@ -139,12 +147,14 @@ async def _repaid(session: AsyncSession, debt_ids: list[int]) -> dict[int, Decim
 async def _checked_repaid(session: AsyncSession, debts: list[Debt]) -> dict[int, Decimal]:
     """Сколько возвращено по каждому долгу по связям, если paid_amount в строке с этим совпадает. У старого долга
     до переноса (этап 1б) или погашенного старым каналом мимо связей не совпадает: остаток по связям завысил бы
-    долг, а пересчёт стёр бы погашенное — отказ."""
+    долг, а пересчёт стёр бы погашенное — отказ. Текст отказа доходит до человека в боте и Mini App, поэтому номер
+    долга и суммы — только в журнал, без имени."""
     repaid = await _repaid(session, [debt.id for debt in debts])
     for debt in debts:
         if debt.paid_amount != repaid[debt.id]:
-            raise DebtServiceError(f"Долг записан до переноса старых записей: погашено {debt.paid_amount} "
-                                   f"{debt.currency}, по связям — {repaid[debt.id]}; сначала перенос (этап 1б)")
+            logger.warning("Долг %s не изменён: погашено %s, по связям %s — сначала перенос старых записей (этап 1б)",
+                           debt.id, debt.paid_amount, repaid[debt.id])
+            raise DebtServiceError(_OLD_DEBT_REFUSAL)
     return repaid
 
 
@@ -226,11 +236,14 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
     Сначала самые старые по дате записи, при равной дате — по номеру (F13; ДОПУЩЕНИЕ, вопрос 24), каждому
     долгу не больше остатка. Больше общего остатка — отказ (ДОПУЩЕНИЕ, вопрос 28). Человек — точное
     person_name, как в DebtRepository.get_by_person. Валюта — из списка или код открытого старого долга человека
-    в этом направлении (вопрос 41). date — дата операции, как у выдачи.
+    в этом направлении (вопрос 41); открытых долгов в ней нет — отказ «Возвращать нечего». date — дата операции,
+    как у выдачи.
     """
     amount = _checked_amount(direction, person_name, amount, currency, any_code=True)
     async with _one_transaction(session):
         debts = await _open_debts(session, user_id, direction, person_name, currency)
+        if not debts:  # иначе отказ «Возврат больше остатка: осталось 0.00 …»
+            raise DebtServiceError(_NOTHING_TO_REPAY[direction].format(currency=currency))
         parts = _allocate(debts, await _checked_repaid(session, debts), amount, currency)
         operation = await _write_repayment(session, _operation(
             DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction, person_name=person_name, amount=amount,

@@ -360,13 +360,13 @@ def test_cli_prints_dry_run_and_exits_with_refusal_text(v090_db_url, monkeypatch
 @pytest.mark.anyio
 async def test_service_repays_migrated_debts_after_apply(v090_db_url, v090_engine):
     """Защищает переход на сервис этапа 1а: если новая версия запущена до переноса, возврат на старый долг
-    отказывает («сначала перенос»); после --apply возврат части проходит на долги видов 1–3, 5–7 и на старый
+    отказывает («пока нельзя изменить»); после --apply возврат части проходит на долги видов 1–3, 5–7 и на старый
     долг с кодом валюты не из списка — в его валюте (вопрос 41); остатки уменьшаются на его сумму, база верна
     по разделу 3."""
     async with v090_engine.begin() as conn:  # старт новой версии создаёт таблицу связей
         await conn.run_sync(Base.metadata.create_all, tables=[DebtLink.__table__])
     async with AsyncSession(v090_engine) as session:
-        with pytest.raises(service.DebtServiceError, match="сначала перенос"):
+        with pytest.raises(service.DebtServiceError, match="^Этот долг пока нельзя изменить"):
             await service.repay_debts(session, user_id=A, direction="they_owe", person_name="Сардор",
                                       amount=D(50000), currency="UZS")
 

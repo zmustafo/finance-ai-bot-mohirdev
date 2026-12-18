@@ -1,5 +1,7 @@
 """Сервис долгов (F1, F5, F13): долг, операция и связи пишутся вместе, одной транзакцией базы."""
 import asyncio
+import logging
+import re
 from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal
@@ -549,6 +551,13 @@ def statements(engine):
         yield sent
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", remember)
+
+
+def unfiltered(statement: str) -> set[str]:
+    """Таблицы debts и transactions, которые запрос читает без условия «<таблица>.user_id = …»: колонка user_id
+    в списке выборки — не условие (пункт приёмки 19.12)."""
+    read = set(re.findall(r"\b(?:FROM|JOIN) (debts|transactions)\b", statement))
+    return read - set(re.findall(r"\b(debts|transactions)\.user_id = ", statement))
 
 
 @pytest.mark.anyio
@@ -1154,18 +1163,28 @@ NOT_MIGRATED = {
 }
 
 
+OLD_DEBT_REFUSAL = "Этот долг пока нельзя изменить: по нему есть записи старой версии"
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("action", NOT_MIGRATED.values(), ids=NOT_MIGRATED.keys())
-async def test_debt_whose_paid_amount_differs_from_links_is_refused(sessions, fresh_engine, action):
+async def test_debt_whose_paid_amount_differs_from_links_is_refused(sessions, fresh_engine, action, caplog):
     """Защищает: сервис не меняет долг, где paid_amount в строке не равен сумме связей, — старый долг до переноса
     или погашенный старым каналом мимо связей: остаток по связям завысил бы долг, а пересчёт стёр бы погашенное.
-    Отказ «сначала перенос», в базе ничего не меняется (по независимой проверке)."""
+    Текст отказа — для человека, без «перенос» и «этап 1б»: он доходит до бота и Mini App как есть; номер долга
+    и суммы — в журнал, без имени (пункт приёмки 19.12). В базе ничего не меняется (по независимой проверке)."""
     records = await not_migrated(sessions, fresh_engine)
     before = await database(fresh_engine)
+    caplog.set_level(logging.WARNING, logger=service.__name__)
 
-    with pytest.raises(service.DebtServiceError, match="до переноса"):
+    with pytest.raises(service.DebtServiceError) as refused:
         await action(sessions, records)
 
+    assert str(refused.value) == OLD_DEBT_REFUSAL
+    [record] = [record for record in caplog.records if record.name == service.__name__]
+    assert record.levelno == logging.WARNING
+    assert re.match(r"Долг \d+ не изменён: погашено \d+\.\d\d, по связям \d", record.getMessage())
+    assert "Сардор" not in caplog.text and "Камола" not in caplog.text
     assert await database(fresh_engine) == before
 
 
@@ -1424,12 +1443,24 @@ REFUSALS = {  # отказ → класс, начало текста и дейс
     "валюта выдачи не из списка": ("DebtServiceError", "Валюта — одна из", lambda s, r: issue(s, currency="EUR")),
     "валюта без открытого долга в ней": ("DebtServiceError", "Валюта — одна из",
                                          lambda s, r: repay(s, currency="EUR")),
+    "код валюты длиннее трёх знаков — возврат": ("DebtServiceError", "Валюта — одна из",
+                                                 lambda s, r: repay(s, currency="EURO")),
+    "код валюты длиннее трёх знаков — закрыть": ("DebtServiceError", "Валюта — одна из",
+                                                 lambda s, r: close_person(s, currency="EURO")),
+    "код валюты с непечатным знаком — возврат": ("DebtServiceError", "Валюта — одна из",
+                                                 lambda s, r: repay(s, currency="EU\x00")),
+    "код валюты с непечатным знаком — закрыть": ("DebtServiceError", "Валюта — одна из",
+                                                 lambda s, r: close_person(s, currency="EU\n")),
     "направление": ("DebtServiceError", "Направление", lambda s, r: issue(s, direction="they_owes")),
     "имя": ("DebtServiceError", "Имя человека", lambda s, r: issue(s, person_name="")),
-    "долг до переноса": ("DebtServiceError", "Долг записан до переноса",
+    "долг до переноса": ("DebtServiceError", "Этот долг пока нельзя изменить",
                          lambda s, r: repay(s, person_name="Ольга", amount=Decimal("10000"))),
     "возврат больше остатка": ("DebtServiceError", "Возврат больше остатка",
                                lambda s, r: repay(s, amount=Decimal("1000000"))),
+    "возвращать нечего — мне должны": ("DebtServiceError", "Возвращать нечего: вам не должны в USD$",
+                                       lambda s, r: repay(s, currency="USD")),
+    "возвращать нечего — я должен": ("DebtServiceError", "Возвращать нечего: вы не должны в UZS$",
+                                     lambda s, r: repay(s, direction="i_owe")),
     "закрывать нечего": ("DebtServiceError", "Закрывать нечего", lambda s, r: close_person(s, currency="USD")),
     "отменить выдачу": ("DebtServiceError", "Отменить можно только возврат", lambda s, r: cancel(s, r["issue"])),
     "поле не правится": ("DebtServiceError", "Эти поля операции не правятся",
@@ -1461,12 +1492,25 @@ async def test_refusal_type_tells_not_found_and_not_linked_apart(sessions, fresh
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("key", [key for key in REFUSALS if key.startswith("код валюты")])
+async def test_bad_currency_code_is_refused_before_the_database(sessions, fresh_engine, key):
+    """Защищает пункт приёмки 19.12: код валюты длиннее трёх знаков (debts.currency — String(3)) или с непечатным
+    знаком возврат и «Закрыть» отклоняют до первого запроса к базе тем же текстом о валюте, а не ошибкой базы."""
+    _, text, act = REFUSALS[key]
+
+    with statements(fresh_engine) as sent, pytest.raises(service.DebtServiceError, match=f"^{text}"):
+        await act(sessions, {})
+
+    assert sent == []
+
+
+@pytest.mark.anyio
 async def test_people_list_every_person_with_open_remainders_and_nearest_due(sessions, fresh_engine):
     """Защищает чтение для списка и карточки: каждый человек пользователя — из не скрытых строк debts или
     действующих операций долга с его именем, как list_persons; остатки — как debt_totals(person_name=…), ближайший
     срок — по открытым долгам пары «направление, валюта»; долги — не скрытые, открытые и закрытые, без записи
     вида 4. Человек без долга — с пустыми остатками; скрытый долг, снятая операция, обычная операция с именем
-    и чужой пользователь не видны; в каждом запросе — фильтр по user_id."""
+    и чужой пользователь не видны; в каждом запросе — условие по user_id у debts и transactions."""
     first = await issue(sessions, due_date=datetime(2026, 12, 30))
     second = await issue(sessions, amount=Decimal("50000"), due_date=datetime(2026, 12, 20))
     await repay(sessions)
@@ -1496,7 +1540,7 @@ async def test_people_list_every_person_with_open_remainders_and_nearest_due(ses
         assert list(people) == ["Нодира", "Ольга", "Сардор", "Шахло"]
         for name, person in people.items():
             assert person.totals == await service.debt_totals(session, user_id=USER, person_name=name), name
-    assert sent and all("user_id" in statement for statement in sent)
+    assert sent and not any(unfiltered(statement) for statement in sent), [unfiltered(s) for s in sent]
     sardor = people["Сардор"]
     assert sardor.totals == {("they_owe", "UZS"): Decimal("120000.00"), ("i_owe", "UZS"): Decimal("20000.00"),
                              ("they_owe", "EUR"): Decimal("500.00")}
@@ -1513,7 +1557,8 @@ async def test_people_list_every_person_with_open_remainders_and_nearest_due(ses
 async def test_person_history_shows_linked_and_named_operations_once_newest_first(sessions, fresh_engine):
     """Защищает историю в карточке: действующие операции, связанные с долгами человека, и операции долга с его
     именем без связи (долг из Mini App v0.9.0) — каждая один раз, сначала новые; снятый возврат, обычный расход
-    с его именем, другой человек и тот же человек у другого пользователя не видны; в запросе — фильтр по user_id."""
+    с его именем, другой человек и тот же человек у другого пользователя не видны; в запросе и подзапросе — условие
+    по user_id."""
     debt = await issue(sessions, date=datetime(2026, 12, 1))
     repayment = await repay(sessions, date=datetime(2026, 12, 5))
     cancelled = await repay(sessions, amount=Decimal("10000"), date=datetime(2026, 12, 6))
@@ -1534,4 +1579,4 @@ async def test_person_history_shows_linked_and_named_operations_once_newest_firs
 
     assert [operation.id for operation in history] == [repayment.id, mini_app.id,
                                                       await issue_operation(fresh_engine, debt)]
-    assert sent and all("user_id" in statement for statement in sent)
+    assert sent and not any(unfiltered(statement) for statement in sent), [unfiltered(s) for s in sent]
