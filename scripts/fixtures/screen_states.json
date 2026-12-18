@@ -828,5 +828,61 @@
     "expect": "!!document.querySelector('[role=\"dialog\"]')"
    }
   ]
+ },
+ "add_saving": {
+  "_base": "list",
+  "_wait": "list",
+  "POST /api/debts/": {
+   "status": 201,
+   "hold": true,
+   "body": {}
+  },
+  "_steps": [
+   {
+    "click": ".debts-list .bar button"
+   },
+   {
+    "fill": "#f-name",
+    "text": "Лола"
+   },
+   {
+    "fill": "#f-amount",
+    "text": "200000"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "document.querySelector('.sheet-foot .btn-main').disabled"
+   },
+   {
+    "press": "Escape"
+   },
+   {
+    "click": ".sheet-layer .icon-btn"
+   },
+   {
+    "click": ".sheet-layer .scrim",
+    "at": [
+     195,
+     40
+    ]
+   },
+   {
+    "expect": "!!document.querySelector('.sheet-layer') && document.getElementById('root').inert"
+   },
+   {
+    "expect": "document.querySelector('.sheet-foot .btn-main').disabled"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "body": {
+     "person_name": "Лола",
+     "amount": 200000
+    }
+   }
+  ]
  }
 }

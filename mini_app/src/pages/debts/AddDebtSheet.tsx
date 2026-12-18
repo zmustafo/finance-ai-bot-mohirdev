@@ -104,7 +104,8 @@ export default function AddDebtSheet({ names, name: name0 = '', dir: dir0 = 'the
   )
 
   return (
-    <Sheet title={td.newDebt} closeLabel={t.closeSheet} onClose={onClose} footer={footer} initialFocus={name0 ? 'f-amount' : 'f-name'}>
+    // пока запись идёт, лист не закрывается (Esc, фон, «Закрыть»): иначе сбой не увидят, а новый лист отправит второй POST
+    <Sheet title={td.newDebt} closeLabel={t.closeSheet} onClose={saving ? () => {} : onClose} footer={footer} initialFocus={name0 ? 'f-amount' : 'f-name'}>
       <div className="field">
         <label htmlFor="f-name">{td.personName}</label>
         <input id="f-name" className="inp" autoComplete="off" value={name} {...inv('name')}

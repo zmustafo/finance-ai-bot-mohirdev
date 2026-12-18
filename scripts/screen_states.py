@@ -7,7 +7,8 @@ scripts/fixtures/screen_states.json. Сервер API, база и бот не �
 Файл ответов — в виде договора API (docs/api-debts.md): {status, body}, сроки — метками {{today±N}}, которые стенд
 заменяет датой по местному календарю; "hold": true — ответ не отдаётся, на снимке запрос ещё идёт (состояние loading).
 Служебные ключи состояния: "_base" — взять ответы другого состояния и положить свои поверх; "_wait" — data-state экрана,
-которого ждать (по умолчанию имя состояния); "_steps" — шаги после загрузки по порядку: {"click": селектор},
+которого ждать (по умолчанию имя состояния); "_steps" — шаги после загрузки по порядку: {"click": селектор}
+(с "at": [x, y] — нажать в этой точке элемента),
 {"fill": селектор, "text": текст}, {"press": клавиша} — действия пользователя, их число печатается; {"expect": выражение JS}
 — ждать, пока станет истинным; {"posts": N} — сколько запросов на запись (не GET, кроме /api/session/) ушло к этому шагу; {"body": {...}} —
 поля тела последнего такого запроса; {"shot": имя} — промежуточный снимок. Тело каждого запроса на запись печатается.
@@ -86,7 +87,8 @@ def run_steps(page, steps: list[dict], writes: list[dict], out_dir: Path, stem: 
     actions = 0
     for i, step in enumerate(steps, 1):
         if "click" in step:
-            page.locator(step["click"]).first.click()
+            at = step.get("at")  # точка внутри элемента: фон листа в центре закрыт самим листом
+            page.locator(step["click"]).first.click(position={"x": at[0], "y": at[1]} if at else None)
         elif "fill" in step:
             page.locator(step["fill"]).first.fill(step["text"])
         elif "press" in step:
