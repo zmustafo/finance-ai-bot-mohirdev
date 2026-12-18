@@ -21,7 +21,7 @@
 - **Живая ссылка** — [прототип экрана «Долги»](https://zmustafo.github.io/finance-ai-bot-mohirdev/) и снимки настоящего Mini App, данные вымышленные; GitHub Pages; это не работающий бот.
 - **Снимки приложения** — [три экрана настоящего Mini App](#что-умеет-бот) на демо-данных, вымышленных: сняты на своём компьютере со своей базой; открыть самому — [«Демо-данные»](#демо-данные).
 - **Требования** — [docs/PRD.md](docs/PRD.md): что меняет пилот «Долги» и зачем.
-- **Решения** — [docs/decisions.md](docs/decisions.md): 88 записей в формате Why / Rejected / Revisit when, новые сверху.
+- **Решения** — [docs/decisions.md](docs/decisions.md): 90 записей в формате Why / Rejected / Revisit when, новые сверху.
 - **Этапы** — [docs/STAGES.md](docs/STAGES.md): этапы 0, 1а и 1б приняты, этапы 2–4 — следующие, до сдачи ([docs/decisions.md](docs/decisions.md), 19.12).
 - **Выпуски** — [CHANGELOG.md](CHANGELOG.md) и [метки](https://github.com/zmustafo/finance-ai-bot-mohirdev/tags) `vX.Y.Z` с аннотацией, по одной на выпуск.
 - **Журнал работы с ИИ** — [ai-log/raw/](ai-log/raw/): точные промпты, их пишет хук; [ai-log/sessions/](ai-log/sessions/): оценки агента по рубрике, 30 промптов — оценён готовый промпт, который сессия-помощник довела по рубрике до отправки, а не первое слово разработчика ([«Как готовились промпты»](#как-готовились-промпты)); оценки по критериям — [PROGRESS.md](ai-log/PROGRESS.md); [LEARNING.md](ai-log/LEARNING.md): решения, объяснённые разработчику; [COSTS.md](ai-log/COSTS.md): время и расходы.
@@ -274,7 +274,7 @@ py -3.12 -m venv .venv
 
 Без PostgreSQL тесты базы и сервиса падают с ошибкой подключения, остальные проходят.
 
-Последний прогон — 19.12.2026, в PowerShell 5.1 на Windows 11, Python 3.11: `pytest` — 233 passed, 4 xfailed (сценарии С2–С5 ещё красные, помечены с причиной — `docs/metric-before.md`), `unittest` — 58 tests OK.
+Последний прогон — 19.12.2026, в PowerShell 5.1 на Windows 11, Python 3.11: `pytest` — 261 passed, 4 xfailed (сценарии С2–С5 ещё красные, помечены с причиной — `docs/metric-before.md`), `unittest` — 58 tests OK.
 
 ## Перенос старых записей — для владельца
 
