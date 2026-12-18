@@ -148,21 +148,45 @@ Mini App можно открыть в обычном браузере на вы�
 
 Нужны:
 
-- Python 3.12, как в `Dockerfile`, и зависимости из `requirements.txt` в своём venv — первые три команды ниже;
+- Python 3.12, как в `Dockerfile`, и зависимости из `requirements.txt` в своём venv — первые строки блоков ниже;
 - Node.js 20.19+ или 22.12+ для сборки `mini_app` — этого требует Vite 8 (поле `engines` в его `package.json`);
-- PostgreSQL 16 на `127.0.0.1:5432` с пользователем `postgres`, которому можно создавать базы, — как для тестов; пароль, если он есть, — в переменной `PGPASSWORD`: `export PGPASSWORD=…`, в Windows (cmd) — `set PGPASSWORD=…`;
+- PostgreSQL 16 на `127.0.0.1:5432` с пользователем `postgres`, которому можно создавать базы, — как для тестов; его пароль, если он есть, — в переменной `PGPASSWORD`: в блоках ниже это строка с `PGPASSWORD`, вместо `…` — пароль;
 - интернет: скрипт Telegram `telegram-web-app.js` загружается с telegram.org.
 
+Пользователь `postgres` на Linux и Mac — команды не запускались, сверены с документацией PostgreSQL, Ubuntu и Homebrew:
+
+- PostgreSQL из apt (Ubuntu): `postgres` есть, но без пароля, а вход по `127.0.0.1` требует пароль — задайте его: `sudo -u postgres psql -c '\password postgres'`;
+- Homebrew: `postgres` нет — главный пользователь базы носит имя вашей учётной записи; добавьте `postgres` с правом создавать базы: `"$(brew --prefix postgresql@16)/bin/createuser" --createdb postgres` — полный путь, потому что Homebrew не кладёт `postgresql@16` в `PATH`.
+
+Linux и Mac — bash; строки не запускались, сверены с документацией Python, npm и PostgreSQL:
+
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows (cmd): .venv\Scripts\activate
+python3.12 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-python -m scripts.seed_demo        # база finance_demo: нет — создаст; повторный запуск — то же состояние без дублей
+export PGPASSWORD=…
+python -m scripts.seed_demo
 cd mini_app && npm ci && npm run build && cd ..
-python -m scripts.demo_app         # API и Mini App на 127.0.0.1:8000; печатает адрес — открыть в браузере
+python -m scripts.demo_app
 ```
 
-`scripts/seed_demo.py` пишет долги сервисом долгов, а операции — функцией эндпоинта создания операции; другие базы, кроме `finance_demo` и `finance_test_*` на `127.0.0.1`, и адрес с параметрами запроса (`?…`) он не принимает. Если к базе не подключиться, скрипт пишет одной строкой адрес без пароля и что не так: сервер не отвечает — запустите PostgreSQL; пароль не подошёл или пользователя `postgres` нет — задайте пароль в `PGPASSWORD`, а для базы из `docker compose` — см. ниже; нет права создать базу — выдайте пользователю `postgres` право `CREATEDB`.
+Windows — PowerShell (Windows PowerShell 5.1, есть в Windows). venv здесь не активируется, а npm запускается как `npm.cmd`: так строкам не мешает запрет на запуск скриптов `.ps1`, и менять его не нужно. Засев, сборка и запуск `demo_app` проверены в PowerShell 5.1 на Windows 11; создание venv, установка зависимостей и `npm.cmd ci` не запускались:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+$env:PGPASSWORD = '…'
+.venv\Scripts\python -m scripts.seed_demo
+cd mini_app
+npm.cmd ci
+npm.cmd run build
+cd ..
+.venv\Scripts\python -m scripts.demo_app
+```
+
+Засев создаёт базу `finance_demo`, если её нет; повторный запуск даёт то же состояние без дублей. `scripts.demo_app` запускает API и Mini App на `127.0.0.1:8000` и печатает адрес — его откройте в браузере.
+
+`scripts/seed_demo.py` пишет долги сервисом долгов, а операции — функцией эндпоинта создания операции; другие базы, кроме `finance_demo` и `finance_test_*` на `127.0.0.1`, адрес с параметрами запроса (`?…`) и адрес, который не разобрать, он не принимает. Если к базе не подключиться, скрипт пишет одной строкой адрес без пароля и что не так: сервер не отвечает — запустите PostgreSQL; пароль не подошёл или пользователя `postgres` нет — задайте пароль в `PGPASSWORD`, для apt и Homebrew — см. выше, для базы из `docker compose` — см. ниже; не хватает прав — если базы `finance_demo` ещё нет, дайте пользователю `postgres` право создавать базы от имени суперпользователя: `ALTER ROLE postgres CREATEDB;`, а если она есть, но создана другим пользователем, удалите её от имени её владельца из другой базы, например `postgres`: `DROP DATABASE finance_demo;` — засев создаст её заново. Эти две команды — SQL для `psql`; они не запускались, сверены с документацией PostgreSQL.
 
 `scripts/demo_app.py` открывает только базу `finance_demo` и только пользователем `postgres`: адрес — из `DEMO_ENV` в `scripts/seed_demo.py`, пароль — из `PGPASSWORD`; другой адрес ему не задать. API он запускает с вымышленными настройками и тестовым токеном бота, как в `tests/conftest.py`; бот не запускается. Вход — initData демо-пользователя, подписанный этим тестовым токеном, в адресе страницы после `#`: параметр `tgWebAppData`, из него initData берёт `telegram-web-app.js`. Адрес действует сутки, потом — запустить скрипт заново.
 
@@ -172,11 +196,18 @@ python -m scripts.demo_app         # API и Mini App на 127.0.0.1:8000; печ
 docker compose exec postgres createuser -U finance_user --createdb --pwprompt postgres
 ```
 
-Снимки `docs/readme/` для README и живой ссылки снимает тот же скрипт — в Edge без окна, экран 390×844, масштаб 2; «Мониторинг» — прокрученным до первой обычной операции:
+Снимки `docs/readme/` для README и живой ссылки снимает тот же скрипт — в Edge без окна, экран 390×844, масштаб 2; «Мониторинг» — прокрученным до первой обычной операции. Playwright нужен только для разработки и в `requirements.txt` не входит; браузер — установленный Edge. Строки ниже в этом виде не запускались. В bash — после `source .venv/bin/activate`:
 
 ```bash
-pip install playwright==1.66.0     # только для разработки, не в requirements; браузер — установленный Edge
+pip install playwright==1.66.0
 python -m scripts.demo_app --shots
+```
+
+В PowerShell:
+
+```powershell
+.venv\Scripts\python -m pip install playwright==1.66.0
+.venv\Scripts\python -m scripts.demo_app --shots
 ```
 
 ## Тесты
