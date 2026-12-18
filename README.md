@@ -12,7 +12,7 @@
 - **Живая ссылка** — [прототип экрана «Долги»](https://zmustafo.github.io/finance-ai-bot-mohirdev/) и снимки настоящего Mini App, данные вымышленные; GitHub Pages; это не работающий бот.
 - **Снимки приложения** — [три экрана настоящего Mini App](#что-умеет-бот) на демо-данных, вымышленных: сняты на своём компьютере со своей базой; открыть самому — [«Демо-данные»](#демо-данные).
 - **Требования** — [docs/PRD.md](docs/PRD.md): что меняет пилот «Долги» и зачем.
-- **Решения** — [docs/decisions.md](docs/decisions.md): 86 записей в формате Why / Rejected / Revisit when, новые сверху.
+- **Решения** — [docs/decisions.md](docs/decisions.md): 87 записей в формате Why / Rejected / Revisit when, новые сверху.
 - **Этапы** — [docs/STAGES.md](docs/STAGES.md): этапы 0, 1а и 1б приняты, этапы 2–4 — после сдачи.
 - **Выпуски** — [CHANGELOG.md](CHANGELOG.md) и [метки](https://github.com/zmustafo/finance-ai-bot-mohirdev/tags) `vX.Y.Z` с аннотацией, по одной на выпуск.
 - **Журнал работы с ИИ** — [ai-log/raw/](ai-log/raw/): точные промпты, их пишет хук; [ai-log/sessions/](ai-log/sessions/): оценки по рубрике; [PROGRESS.md](ai-log/PROGRESS.md): 28 промптов, средний балл 5.0 из 5; [LEARNING.md](ai-log/LEARNING.md): решения, объяснённые разработчику; [COSTS.md](ai-log/COSTS.md): время и расходы.
@@ -127,7 +127,7 @@ docker compose up --build
 <details>
 <summary><b>Без Docker для приложения — Python и Node на своей машине</b></summary>
 
-Нужны Python 3.12, как в `Dockerfile`, и Node.js 20.19+ или 22.12+ — этого требует Vite 8. После первой строки заполните `.env` по комментариям в нём. База — PostgreSQL 16 из `docker compose up -d postgres`; со своей PostgreSQL 16 эту строку пропустите, а адрес базы впишите в `DATABASE_URL`.
+Нужны Python 3.12, как в `Dockerfile`, и Node.js 20.19+ или 22.12+ — этого требует Vite 8. После первой строки заполните `.env` по комментариям в нём. База — PostgreSQL 16 из `docker compose up -d --wait postgres`; со своей PostgreSQL 16 эту строку пропустите, а адрес базы впишите в `DATABASE_URL`.
 
 Linux и Mac — bash; строки не запускались; в Ubuntu `python3.12 -m venv` требует пакета `python3.12-venv` (сверено с документацией и архивом пакетов Ubuntu):
 
@@ -137,7 +137,7 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cd mini_app && npm ci && npm run build && cd ..
-docker compose up -d postgres
+docker compose up -d --wait postgres
 python main.py
 ```
 
@@ -151,7 +151,7 @@ cd mini_app
 npm.cmd ci
 npm.cmd run build
 cd ..
-docker compose up -d postgres
+docker compose up -d --wait postgres
 .venv\Scripts\python main.py
 ```
 
@@ -207,7 +207,7 @@ cd ..
 
 `scripts/demo_app.py` открывает только базу `finance_demo` и только пользователем `postgres`: адрес — из `DEMO_ENV` в `scripts/seed_demo.py`, пароль — из `PGPASSWORD`; другой адрес ему не задать. API он запускает с вымышленными настройками и тестовым токеном бота, как в `tests/conftest.py`; бот не запускается. Вход — initData демо-пользователя, подписанный этим тестовым токеном, в адресе страницы после `#`: параметр `tgWebAppData`, из него initData берёт `telegram-web-app.js`. Адрес действует сутки, потом — запустить скрипт заново.
 
-База из `docker compose up -d postgres` как есть не подходит: в `docker-compose.yml` пользователь `finance_user`, пользователя `postgres` в ней нет, а без него к ней не подключатся ни засев, ни `scripts/demo_app.py`. Чтобы подошла, добавьте в ней пользователя `postgres` с правом создавать базы — команда спросит для него пароль — и этот пароль задайте в `PGPASSWORD`. Строка одинакова в bash и в Windows PowerShell 5.1; она не запускалась: на машине, где проверяли README, нет Docker.
+База из `docker compose up -d --wait postgres` как есть не подходит: в `docker-compose.yml` пользователь `finance_user`, пользователя `postgres` в ней нет, а без него к ней не подключатся ни засев, ни `scripts/demo_app.py`. Чтобы подошла, добавьте в ней пользователя `postgres` с правом создавать базы — команда спросит для него пароль — и этот пароль задайте в `PGPASSWORD`. Строка одинакова в bash и в Windows PowerShell 5.1; она не запускалась: на машине, где проверяли README, нет Docker.
 
 ```shell
 docker compose exec postgres createuser -U finance_user --createdb --pwprompt postgres
@@ -229,7 +229,7 @@ python -m scripts.demo_app --shots
 
 ## Тесты
 
-Тесты на pytest — в `tests/`: бот, API и Mini App проверяются на вымышленных данных, платные API подменены, ключи не нужны. Тесты базы, таблицы `debt_links` и сервиса долгов идут на PostgreSQL 16 этого компьютера: сервер `127.0.0.1:5432`, пользователь `postgres`, база `finance_test` — адрес задаёт `tests/conftest.py`, а не `.env`. Свои базы `finance_test_*` тесты создают и удаляют сами, другой хост или имя базы фикстуры не принимают. Каждый тест в docstring говорит, что он защищает. Тесты хуков журнала — в `scripts/`.
+Тесты на pytest — в `tests/`: бот, API и Mini App проверяются на вымышленных данных, платные API подменены, ключи не нужны. Тесты базы, таблицы `debt_links` и сервиса долгов идут на PostgreSQL 16 этого компьютера: сервер `127.0.0.1:5432`, пользователь `postgres`, база `finance_test` — адрес задаёт `tests/conftest.py`, а не `.env`. Пользователь `postgres` и его пароль в `PGPASSWORD` — как в [«Демо-данных»](#демо-данные), там разобраны apt и Homebrew. Свои базы `finance_test_*` тесты создают и удаляют сами, другой хост или имя базы фикстуры не принимают. Каждый тест в docstring говорит, что он защищает. Тесты хуков журнала — в `scripts/`.
 
 `requirements-dev.txt` ставит pytest и пакеты приложения. Linux и Mac — bash; строки не запускались; в Ubuntu `python3.12 -m venv` требует пакета `python3.12-venv` (сверено с документацией и архивом пакетов Ubuntu):
 
