@@ -269,7 +269,8 @@ async def test_currency_buttons_debt_currency_first(bot_db, fresh_engine, scenar
 
 
 @pytest.mark.parametrize("side", ["income", "expense"])
-@pytest.mark.parametrize("text, amount", [("12,5", "12.5"), ("12.50", "12.50"), ("50 000", "50000")])
+@pytest.mark.parametrize("text, amount", [("12,5", "12.5"), ("12.50", "12.50"), ("50 000", "50000"),
+                                          ("12,50", "12.50"), ("50,000", "50000")])
 async def test_amount_accepted(bot_db, fresh_engine, side, text, amount):
     state = await open_side(side)
 
@@ -500,3 +501,16 @@ async def test_uz_texts_from_dictionary(bot_db, scenario_sessions):
     assert uz["title"] in text and uz["they_owe"] in text and uz["choose"] in text
     assert uz["they_owe"] in card and uz["history"] in card
     assert "Мне должны" not in text + card
+
+
+@pytest.mark.parametrize("step", [PersonDebt.waiting_income_amount, PersonDebt.waiting_expense_amount,
+                                  PersonDebt.waiting_currency])
+@pytest.mark.parametrize("button", ["🏦 Кредиты", "📋 История"])
+async def test_menu_button_on_debt_step_not_taken(step, button):
+    # кнопки меню на шагах суммы и валюты уходят своим обработчикам, а не в шаги долгов
+    async def taken(text: str) -> list[str]:
+        return [handler.callback.__name__ for handler in bot_debts.router.message.handlers
+                if (await handler.check(typed(text), raw_state=step.state, bot=MagicMock()))[0]]
+
+    assert await taken(button) == []
+    assert await taken("100") != []  # сумма или текст на шаге — по-прежнему шагу долгов

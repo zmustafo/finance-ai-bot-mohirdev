@@ -11,6 +11,7 @@ from aiogram.types import CallbackQuery, Message
 from bot.keyboards.confirm import (
     person_action_keyboard, person_cancel_keyboard, person_currency_keyboard, person_list_keyboard,
 )
+from bot.keyboards.main_menu import MENU_TEXTS
 from bot.states.debt import PersonDebt
 from core.ai.parser import format_amount
 from core.services.debts import (
@@ -224,8 +225,10 @@ _AMOUNT = re.compile(r"\d{1,13}(\.\d{1,2})?")  # как у сервиса: до 
 
 
 def _parse_amount(text: str) -> str | None:
-    """Сумма текстом: «12,5», «12.50», «50 000» — строка для Decimal; иначе None (1e3, NaN, 0, −5, три знака)."""
-    text = re.sub(r"\s", "", text).replace(",", ".")
+    """Сумма текстом: «12,5», «12.50», «50 000», «50,000» — строка для Decimal; иначе None (1e3, NaN, 0, −5, три
+    знака). Запятая и ровно три цифры после — разделитель тысяч, иначе — дробная часть."""
+    text = re.sub(r"\s", "", text)
+    text = text.replace(",", "") if re.fullmatch(r"\d+,\d{3}", text) else text.replace(",", ".")
     return text if _AMOUNT.fullmatch(text) and Decimal(text) > 0 else None
 
 
@@ -257,19 +260,19 @@ async def _currency_markup(user_id: int, person_name: str, side: str):
     return person_currency_keyboard(first + [c for c in CURRENCIES if c not in first])
 
 
-@router.message(PersonDebt.waiting_income_amount)
+@router.message(PersonDebt.waiting_income_amount, ~F.text.in_(MENU_TEXTS))
 async def handle_person_income(message: Message, state: FSMContext):
     """Человек вернул деньги: сумма текстом, затем кнопка валюты."""
     await _take_amount(message, state, "income")
 
 
-@router.message(PersonDebt.waiting_expense_amount)
+@router.message(PersonDebt.waiting_expense_amount, ~F.text.in_(MENU_TEXTS))
 async def handle_person_expense(message: Message, state: FSMContext):
     """Я дал деньги: сумма текстом, затем кнопка валюты."""
     await _take_amount(message, state, "expense")
 
 
-@router.message(PersonDebt.waiting_currency)
+@router.message(PersonDebt.waiting_currency, ~F.text.in_(MENU_TEXTS))
 async def handle_currency_step_message(message: Message, state: FSMContext):
     """Текст, голос или фото на шаге валюты: не в разбор ИИ, а просьба нажать кнопку; шаг и сумма те же."""
     data = await state.get_data()
