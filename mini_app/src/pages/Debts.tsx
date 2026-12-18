@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { haptic } from '../utils/haptic'
 import { ListSkeleton } from '../components/Skeleton'
 import { motion, AnimatePresence } from 'framer-motion'
-import { getPersonDetail, addDebtTx, createPerson, deleteTransaction, updateTransaction, deletePerson, generateDebtReport } from '../api/client'
+import { getPersonDetail, addDebtTx, deleteTransaction, updateTransaction, deletePerson, generateDebtReport } from '../api/client'
 import { useAppContext } from '../App'
 import { translations } from '../i18n'
 import type { PersonDetailData, PersonTx } from '../types'
@@ -434,19 +434,8 @@ function EditTxSheet({ tx, onClose, onSuccess }: { tx: PersonTx; onClose: () => 
 ═══════════════════════════════════════════════════════ */
 export default function Debts() {
   const [selected, setSelected] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
-  const [listKey, setListKey] = useState(0)  // новый ключ — список загружается заново после «Сохранить»
 
   return (
-    <>
-    <AnimatePresence>
-      {adding && (
-        <AddDebtSheet
-          onClose={() => setAdding(false)}
-          onSuccess={() => { setAdding(false); setListKey(k => k + 1) }}
-        />
-      )}
-    </AnimatePresence>
     <AnimatePresence mode="wait">
       {selected === null ? (
         <motion.div
@@ -456,7 +445,8 @@ export default function Debts() {
           exit={{ opacity: 0, x: -20 }}
           transition={{ duration: 0.2 }}
         >
-          <List key={listKey} onSelect={name => setSelected(name)} onAdd={() => setAdding(true)} />
+          {/* лист «Новый долг» открывает сам список: pages/debts/AddDebtSheet.tsx */}
+          <List onSelect={name => setSelected(name)} />
         </motion.div>
       ) : (
         <motion.div
@@ -470,7 +460,6 @@ export default function Debts() {
         </motion.div>
       )}
     </AnimatePresence>
-    </>
   )
 }
 
@@ -588,52 +577,6 @@ function AddPersonTxSheet({
 
       {error && <p style={{ color: 'var(--red)', fontSize: 13, marginBottom: 10, textAlign: 'center' }}>{error}</p>}
       <SaveBtn loading={loading} onClick={submit} label={action === 'receive_return' || action === 'my_return' ? t.received : t.gave} />
-    </BottomSheet>
-  )
-}
-
-function AddDebtSheet({
-  onClose,
-  onSuccess,
-}: {
-  onClose: () => void
-  onSuccess: () => void
-}) {
-  const { lang } = useAppContext()
-  const t = translations[lang].debts
-  const [name, setName]       = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError]     = useState('')
-
-  const submit = async () => {
-    if (!name.trim()) { setError(t.errName); return }
-    setLoading(true); setError('')
-    try {
-      await createPerson(name.trim())
-      haptic.success(); onSuccess()
-    } catch (e: any) {
-      haptic.error()
-      const msg = e?.response?.data?.detail || e?.message || t.errConn
-      setError(typeof msg === 'string' ? msg : JSON.stringify(msg))
-    } finally { setLoading(false) }
-  }
-
-  return (
-    <BottomSheet onClose={onClose} title={t.newPerson}>
-      <input
-        value={name}
-        onChange={e => setName(e.target.value)}
-        onKeyDown={e => e.key === 'Enter' && submit()}
-        placeholder={t.personName}
-        autoFocus
-        style={{
-          width: '100%', padding: '14px 16px', borderRadius: 14,
-          border: '1px solid var(--border)', background: 'var(--surface-2)',
-          color: 'var(--text)', fontSize: 18, marginBottom: 16, outline: 'none',
-        }}
-      />
-      {error && <p style={{ color: 'var(--red)', fontSize: 13, marginBottom: 10, textAlign: 'center' }}>{error}</p>}
-      <SaveBtn loading={loading} onClick={submit} />
     </BottomSheet>
   )
 }

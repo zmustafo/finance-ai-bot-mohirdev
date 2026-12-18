@@ -30,3 +30,16 @@ export function plural(n: number, one: string, few: string, many: string): strin
   if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return few
   return many
 }
+
+// Сумма из поля листа: запятая как точка, не больше двух знаков после неё; иначе null (договор API, 1: третий знак — 422)
+export function parseAmount(text: string): number | null {
+  const s = text.trim().replace(/\s/g, '').replace(',', '.')
+  return /^\d+(\.\d{1,2})?$/.test(s) ? Number(s) : null
+}
+export const hasThirdDigit = (text: string): boolean => /[.,]\d{3,}$/.test(text.trim())
+
+// Дата "ГГГГ-ММ-ДД" через n дней от сегодня по местному календарю — для срока и min поля даты
+export function isoDay(n = 0, today: Date = new Date()): string {
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + n)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}

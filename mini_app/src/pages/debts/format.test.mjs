@@ -2,7 +2,7 @@
 //   node --test src/pages/debts/format.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fmtAmount, sortCurrencies, daysUntil, plural } from './format.ts'
+import { fmtAmount, sortCurrencies, daysUntil, plural, parseAmount, hasThirdDigit, isoDay } from './format.ts'
 
 const nbsp = s => s.replace(/ /g, ' ') // ru-RU ставит неразрывный пробел между разрядами
 
@@ -32,4 +32,23 @@ test('склонение', () => {
   const day = n => plural(n, 'день', 'дня', 'дней')
   assert.deepEqual([1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 101, 111].map(day),
     ['день', 'дня', 'дня', 'дней', 'дней', 'дней', 'дней', 'день', 'дня', 'дней', 'день', 'дней'])
+})
+
+test('сумма из поля: запятая принимается, не больше двух знаков', () => {
+  assert.equal(parseAmount('200000'), 200000)
+  assert.equal(parseAmount('12,5'), 12.5)
+  assert.equal(parseAmount(' 1 500 000 '), 1500000)
+  assert.equal(parseAmount('0'), 0)
+  assert.equal(parseAmount('1,234'), null)
+  assert.equal(parseAmount(''), null)
+  assert.equal(parseAmount('-5'), null)
+  assert.equal(hasThirdDigit('1,234'), true)
+  assert.equal(hasThirdDigit('1,23'), false)
+})
+
+test('дата через n дней по местному календарю, через конец месяца и года', () => {
+  const today = new Date(2026, 11, 28)
+  assert.equal(isoDay(0, today), '2026-12-28')
+  assert.equal(isoDay(7, today), '2027-01-04')
+  assert.equal(isoDay(30, new Date(2027, 0, 31)), '2027-03-02')
 })

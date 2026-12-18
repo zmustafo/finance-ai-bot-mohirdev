@@ -4,16 +4,17 @@ import { useAppContext } from '../../App'
 import DueBadge from '../../components/DueBadge'
 import { translations } from '../../i18n'
 import type { DashboardData, PersonSummary } from '../../types'
+import AddDebtSheet from './AddDebtSheet'
+import type { Dir } from './AddDebtSheet'
 import { fmtAmount, sortCurrencies } from './format'
 import './debts.css'
 
 /* Список вкладки «Долги» по прототипу docs/design/dolgi-prototype.html (listView).
    Суммы и итоги — числа сервера как пришли (договор API, 3.1–3.2): экран их не складывает и не пересчитывает. */
 
-type Dir = 'they_owe' | 'i_owe'
 type Totals = NonNullable<DashboardData['debts']['by_currency']>
 type Loaded = { persons: PersonSummary[]; totals: Totals | null }
-type Status = { kind: 'loading' } | { kind: 'error'; code?: number } | { kind: 'ready'; data: Loaded }
+type Status = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; data: Loaded }
 
 const DIRS: Dir[] = ['they_owe', 'i_owe']
 const CLS: Record<Dir, string> = { they_owe: 'they', i_owe: 'me' }
@@ -36,12 +37,21 @@ const PlusIcon = () => (
   </svg>
 )
 
-export default function List({ onSelect, onAdd }: { onSelect: (name: string) => void; onAdd: () => void }) {
+export default function List({ onSelect }: { onSelect: (name: string) => void }) {
   const { lang } = useAppContext()
   const t = translations[lang].debtsList
   const td = translations[lang].debts
+  const ts = translations[lang].debtsSheet
   const [status, setStatus] = useState<Status>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [sheet, setSheet] = useState<{ name?: string; dir?: Dir } | null>(null)
+  const [saved, setSaved] = useState(0)  // номер записи для «Записано»; 0 — не показывать
+
+  useEffect(() => {
+    if (!saved) return
+    const id = setTimeout(() => setSaved(0), 6000)  // как тост прототипа
+    return () => clearTimeout(id)
+  }, [saved])
 
   useEffect(() => {
     let alive = true
@@ -49,14 +59,13 @@ export default function List({ onSelect, onAdd }: { onSelect: (name: string) => 
       .then(([persons, dash]: [PersonSummary[], DashboardData]) => {
         if (alive) setStatus({ kind: 'ready', data: { persons, totals: dash?.debts?.by_currency ?? null } })
       })
-      .catch(e => { if (alive) setStatus({ kind: 'error', code: e?.response?.status }) })
+      .catch(() => { if (alive) setStatus({ kind: 'error' }) })
     return () => { alive = false }
   }, [attempt])
 
   const retry = () => { setStatus({ kind: 'loading' }); setAttempt(a => a + 1) }
   const persons = status.kind === 'ready' ? status.data.persons : []
   const state = status.kind === 'ready' ? (persons.length ? 'list' : 'empty') : status.kind
-  const showBar = state === 'list' || state === 'empty'
 
   const row = (p: PersonSummary, dir: Dir | null) => {
     const due = dir && nearestDue(p, dir)
@@ -76,6 +85,8 @@ export default function List({ onSelect, onAdd }: { onSelect: (name: string) => 
           </span>
           {sub && <span className="sub">{sub}</span>}
         </button>
+        <button type="button" className="row-add" aria-label={ts.addFor(p.person_name)}
+          onClick={() => setSheet({ name: p.person_name, dir: dir ?? 'they_owe' })}><PlusIcon /></button>
       </li>
     )
   }
@@ -106,7 +117,7 @@ export default function List({ onSelect, onAdd }: { onSelect: (name: string) => 
         <p className="big" aria-hidden="true">⚠️</p>
         <h2>{t.errTitle}</h2>
         <p>{t.errHint}</p>
-        <p className="code">{status.code ? `${td.errConn} · ${status.code}` : td.errConn}</p>
+        <p className="code">{td.errConn}</p>
         <button type="button" className="btn-main inline" onClick={retry}>{t.retry}</button>
       </div>
     )
@@ -151,13 +162,20 @@ export default function List({ onSelect, onAdd }: { onSelect: (name: string) => 
   }
 
   return (
-    <div className={`debts-list${showBar ? '' : ' no-bar'}`} data-state={state}>
+    <div className="debts-list" data-state={state}>
       <div className="top"><h1>{translations[lang].nav.debts}</h1></div>
       {body}
-      {showBar && (
-        <div className="bar">
-          <button type="button" className="btn-main" onClick={onAdd}><PlusIcon /><span>{td.newDebt}</span></button>
-        </div>
+      {saved > 0 && <p className="toast" role="status">{ts.saved}</p>}
+      <div className="bar">
+        <button type="button" className="btn-main" onClick={() => setSheet({})}><PlusIcon /><span>{td.newDebt}</span></button>
+      </div>
+      {sheet && (
+        <AddDebtSheet
+          names={persons.map(p => p.person_name)} name={sheet.name} dir={sheet.dir}
+          onClose={() => setSheet(null)}
+          // список загружается заново без заглушек: строки и кнопка, с которой открыли лист, остаются на месте
+          onSaved={() => { setSheet(null); setSaved(n => n + 1); setAttempt(a => a + 1) }}
+        />
       )}
     </div>
   )

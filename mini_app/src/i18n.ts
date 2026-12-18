@@ -265,6 +265,21 @@ export const translations = {
       dueToday: 'срок сегодня',
       dueOver: (n: number) => `просрочено на ${n} ${plural(n, 'день', 'дня', 'дней')}`,
     },
+    // Лист «Новый долг» (pages/debts/AddDebtSheet.tsx) — строки словаря прототипа; errRefused, errCents, errField — своего текста в прототипе нет
+    debtsSheet: {
+      cur: 'Валюта', dirLabel: 'Кто кому должен',
+      gave: 'Я дал', took: 'Я взял',
+      toThey: 'Попадёт в «Мне должны»', toMe: 'Попадёт в «Я должен»',
+      pick: 'Или выберите из списка',
+      exists: (n: string) => `Есть в списке: ${n}`,
+      noDue: 'Без срока', week: 'Через неделю', month: 'Через месяц',
+      saved: 'Записано',
+      addFor: (n: string) => `Новый долг: ${n}`,
+      closeSheet: 'Закрыть окно',
+      errRefused: 'Сервер не принял запись',
+      errCents: 'Не больше двух знаков после запятой',
+      errField: 'Проверьте это поле',
+    },
   },
   uz: {
     nav: {
@@ -552,6 +567,20 @@ export const translations = {
       dueLeft: (n: number) => `${n} kun qoldi`,
       dueToday: 'muddat — bugun',
       dueOver: (n: number) => `muddati ${n} kun o'tdi`,
+    },
+    debtsSheet: {
+      cur: 'Valyuta', dirLabel: 'Kim kimga qarzdor',
+      gave: 'Men berdim', took: 'Men oldim',
+      toThey: "«Menga qarzdor» bo'limiga tushadi", toMe: "«Men qarzdorman» bo'limiga tushadi",
+      pick: "Yoki ro'yxatdan tanlang",
+      exists: (n: string) => `Ro'yxatda bor: ${n}`,
+      noDue: 'Muddatsiz', week: 'Bir haftadan keyin', month: 'Bir oydan keyin',
+      saved: 'Yozildi',
+      addFor: (n: string) => `Yangi qarz: ${n}`,
+      closeSheet: 'Oynani yopish',
+      errRefused: 'Server yozuvni qabul qilmadi',
+      errCents: "Verguldan keyin ikki xonadan ko'p emas",
+      errField: 'Bu maydonni tekshiring',
     },
   },
 }
