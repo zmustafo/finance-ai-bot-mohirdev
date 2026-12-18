@@ -1458,3 +1458,80 @@ async def test_refusal_type_tells_not_found_and_not_linked_apart(sessions, fresh
 
     assert type(refused.value) is getattr(service, kind)
     assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+async def test_people_list_every_person_with_open_remainders_and_nearest_due(sessions, fresh_engine):
+    """Защищает чтение для списка и карточки: каждый человек пользователя — из не скрытых строк debts или
+    действующих операций долга с его именем, как list_persons; остатки — как debt_totals(person_name=…), ближайший
+    срок — по открытым долгам пары «направление, валюта»; долги — не скрытые, открытые и закрытые, без записи
+    вида 4. Человек без долга — с пустыми остатками; скрытый долг, снятая операция, обычная операция с именем
+    и чужой пользователь не видны; в каждом запросе — фильтр по user_id."""
+    first = await issue(sessions, due_date=datetime(2026, 12, 30))
+    second = await issue(sessions, amount=Decimal("50000"), due_date=datetime(2026, 12, 20))
+    await repay(sessions)
+    owe = await issue(sessions, direction="i_owe", amount=Decimal("20000"))
+    old = await add_old_debt(sessions, "EUR", Decimal("500"))
+    await delete_debt(sessions, (await issue(sessions, amount=Decimal("7000"), due_date=datetime(2026, 12, 1))).id)
+    olga = await issue(sessions, person_name="Ольга", amount=Decimal("200"), currency="USD",
+                       due_date=datetime(2027, 1, 10))
+    await close_person(sessions, person_name="Ольга", currency="USD")
+    await add_person(sessions, "Нодира")
+    await delete_debt(sessions, (await issue(sessions, person_name="Камола")).id)
+    await issue(sessions, user_id=USER + 1)
+    await issue(sessions, user_id=USER + 1, person_name="Лола")
+    async with sessions() as session:
+        session.add_all([  # возврат из Mini App v0.9.0 без выдачи; снятая выдача; обычный расход с именем
+            Transaction(user_id=USER, type="income", amount=Decimal("25000"), currency="UZS",
+                        category="Долг возвращён", source="debt_returned", person_name="Шахло"),
+            Transaction(user_id=USER, type="expense", amount=Decimal("1000"), currency="UZS", category="Долг выдан",
+                        source="debt_given", person_name="Улугбек", is_active=False),
+            Transaction(user_id=USER, type="expense", amount=Decimal("5000"), currency="UZS", category="Подарки",
+                        person_name="Бахром")])
+        await session.commit()
+
+    async with sessions() as session:
+        with statements(fresh_engine) as sent:
+            people = {person.name: person for person in await service.list_people(session, user_id=USER)}
+        assert list(people) == ["Нодира", "Ольга", "Сардор", "Шахло"]
+        for name, person in people.items():
+            assert person.totals == await service.debt_totals(session, user_id=USER, person_name=name), name
+    assert sent and all("user_id" in statement for statement in sent)
+    sardor = people["Сардор"]
+    assert sardor.totals == {("they_owe", "UZS"): Decimal("120000.00"), ("i_owe", "UZS"): Decimal("20000.00"),
+                             ("they_owe", "EUR"): Decimal("500.00")}
+    assert sardor.nearest_due == {("they_owe", "UZS"): datetime(2026, 12, 20), ("i_owe", "UZS"): None,
+                                  ("they_owe", "EUR"): None}
+    assert [debt.id for debt in sardor.debts] == [first.id, second.id, owe.id, old.id]
+    assert [debt.id for debt in people["Ольга"].debts] == [olga.id]
+    for name in ("Ольга", "Нодира", "Шахло"):
+        assert (people[name].totals, people[name].nearest_due) == ({}, {}), name
+    assert people["Нодира"].debts == people["Шахло"].debts == ()
+
+
+@pytest.mark.anyio
+async def test_person_history_shows_linked_and_named_operations_once_newest_first(sessions, fresh_engine):
+    """Защищает историю в карточке: действующие операции, связанные с долгами человека, и операции долга с его
+    именем без связи (долг из Mini App v0.9.0) — каждая один раз, сначала новые; снятый возврат, обычный расход
+    с его именем, другой человек и тот же человек у другого пользователя не видны; в запросе — фильтр по user_id."""
+    debt = await issue(sessions, date=datetime(2026, 12, 1))
+    repayment = await repay(sessions, date=datetime(2026, 12, 5))
+    cancelled = await repay(sessions, amount=Decimal("10000"), date=datetime(2026, 12, 6))
+    await cancel(sessions, cancelled.id)
+    await issue(sessions, person_name="Камола", date=datetime(2026, 12, 2))
+    await issue(sessions, user_id=USER + 1, date=datetime(2026, 12, 3))
+    async with sessions() as session:
+        mini_app = Transaction(user_id=USER, type="expense", amount=Decimal("5000"), currency="UZS",
+                               category="Долг выдан", source="debt_given", person_name="Сардор",
+                               date=datetime(2026, 12, 4))
+        session.add_all([mini_app, Transaction(user_id=USER, type="expense", amount=Decimal("700"), currency="UZS",
+                                              category="Подарки", person_name="Сардор", date=datetime(2026, 12, 7))])
+        await session.commit()
+
+    async with sessions() as session:
+        with statements(fresh_engine) as sent:
+            history = await service.person_history(session, user_id=USER, person_name="Сардор")
+
+    assert [operation.id for operation in history] == [repayment.id, mini_app.id,
+                                                      await issue_operation(fresh_engine, debt)]
+    assert sent and all("user_id" in statement for statement in sent)

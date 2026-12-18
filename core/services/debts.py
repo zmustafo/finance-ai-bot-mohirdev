@@ -5,6 +5,7 @@
 сами делают commit, поэтому сервис пишет своими запросами в одной сессии.
 """
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal, Optional, get_args
@@ -428,3 +429,56 @@ async def debt_totals(session: AsyncSession, *, user_id: int,
     if person_name is not None:
         query = query.where(Debt.person_name == person_name)
     return {(direction, currency): total for direction, currency, total in (await session.execute(query)).tuples()}
+
+
+@dataclass(frozen=True)
+class Person:
+    """Человек пользователя для списка и карточки долгов. totals и nearest_due — по паре «направление, валюта»
+    его открытых долгов: остаток, как debt_totals(person_name=…), и ближайший срок (None — сроков нет). debts — его
+    не скрытые долги, открытые и закрытые, в порядке погашения, без записи человека без долга (вид 4)."""
+    name: str
+    totals: dict[tuple[str, str], Decimal]
+    nearest_due: dict[tuple[str, str], Optional[datetime]]
+    debts: tuple[Debt, ...]
+
+
+async def list_people(session: AsyncSession, *, user_id: int) -> list[Person]:
+    """Люди пользователя по имени: имя из не скрытых строк debts или действующих операций долга с person_name,
+    как в list_persons (api/routers/debts.py). Человек без долга — с пустыми остатками. Только чтение, без commit."""
+    totals: dict[str, dict] = {}
+    nearest_due: dict[str, dict] = {}
+    for name, direction, currency, remainder, due in (await session.execute(
+            select(Debt.person_name, Debt.direction, Debt.currency, func.sum(Debt.amount - Debt.paid_amount),
+                   func.min(Debt.due_date))
+            .where(Debt.user_id == user_id, Debt.is_active.is_(True), Debt.status.in_(_OPEN))
+            .group_by(Debt.person_name, Debt.direction, Debt.currency))).tuples():
+        totals.setdefault(name, {})[direction, currency] = remainder
+        nearest_due.setdefault(name, {})[direction, currency] = due
+    names, debts = set(), {}
+    for debt in await session.scalars(select(Debt).where(Debt.user_id == user_id, Debt.is_active.is_(True))
+                                      .order_by(Debt.created_at, Debt.id)):
+        names.add(debt.person_name)
+        if debt.amount > 0:  # запись человека без долга (вид 4) — не долг
+            debts.setdefault(debt.person_name, []).append(debt)
+    names.update(await session.scalars(
+        select(Transaction.person_name).distinct()
+        .where(Transaction.user_id == user_id, Transaction.is_active.is_(True),
+               Transaction.source.in_(TransactionRepository.DEBT_SOURCES), Transaction.person_name.is_not(None))))
+    return [Person(name, totals.get(name, {}), nearest_due.get(name, {}), tuple(debts.get(name, ())))
+            for name in sorted(names)]
+
+
+async def person_history(session: AsyncSession, *, user_id: int, person_name: str) -> list[Transaction]:
+    """История человека для карточки: действующие операции, связанные через debt_links с его не скрытыми долгами
+    (у операций бота имени нет), и действующие операции долга с его person_name, как сейчас в карточке, — каждая
+    один раз, сначала новые. Человек — точное имя. Только чтение, без commit."""
+    linked = (select(DebtLink.transaction_id).join(Debt, Debt.id == DebtLink.debt_id)
+              .where(Debt.user_id == user_id, Debt.person_name == person_name, Debt.is_active.is_(True),
+                     DebtLink.transaction_id.is_not(None)))
+    return list((await session.scalars(
+        select(Transaction)
+        .where(Transaction.user_id == user_id, Transaction.is_active.is_(True),
+               or_(Transaction.id.in_(linked),
+                   and_(Transaction.source.in_(TransactionRepository.DEBT_SOURCES),
+                        Transaction.person_name == person_name)))
+        .order_by(Transaction.date.desc(), Transaction.id.desc()))).all())
