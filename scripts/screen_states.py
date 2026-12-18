@@ -3,16 +3,19 @@
 scripts/fixtures/screen_states.json. Сервер API, база и бот не нужны.
 
     python scripts/screen_states.py --state list --theme light --lang ru
+    python scripts/screen_states.py --all      # все состояния файла в обеих темах на ru и uz
 
 Файл ответов — в виде договора API (docs/api-debts.md): {status, body}, сроки — метками {{today±N}}, которые стенд
 заменяет датой по местному календарю; "hold": true — ответ не отдаётся, на снимке запрос ещё идёт (состояние loading).
 Вместо одного ответа можно дать список: ответы отдаются по очереди, последний повторяется (карточка до и после записи).
 Служебные ключи состояния: "_base" — взять ответы другого состояния (с его "_base") и положить свои поверх; "_wait" — data-state экрана,
-которого ждать (по умолчанию имя состояния); "_steps" — шаги после загрузки по порядку: {"click": селектор}
+которого ждать (по умолчанию имя состояния); "_tab" — вкладка нижнего меню, которую открыть (TAB_IDS в App.tsx,
+по умолчанию "debts"; на другой вкладке data-state не ждётся); "_steps" — шаги после загрузки по порядку: {"click": селектор}
 (с "at": [x, y] — нажать в этой точке элемента, с "count": 2 — двойное нажатие),
 {"fill": селектор, "text": текст}, {"press": клавиша} — действия пользователя, их число печатается; {"expect": выражение JS}
 — ждать, пока станет истинным; {"wait": мс} — ждать заданное время; {"posts": N} — сколько запросов на запись (не GET, кроме /api/session/) ушло к этому шагу; {"body": {...}} —
 поля тела последнего такого запроса; {"shot": имя} — промежуточный снимок. Тело каждого запроса на запись печатается.
+Вопрос confirm() страницы стенд принимает (как нажатие «ОК») и печатает его текст.
 Ошибка прогона (код 1): запрос /api, которого нет в файле ответов, ошибка страницы или ошибка в консоли (кроме строки
 браузера о коде ≥ 400, если этот код задан в файле), вкладка не дошла до своего состояния (data-state экрана). До запуска: cd mini_app, npm ci, npm run build; нужны playwright и Edge.
 """
@@ -32,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "mini_app" / "dist"
 FIXTURES = ROOT / "scripts" / "fixtures" / "screen_states.json"
 DEMO_USER = {"id": 700000100, "first_name": "Демо"}  # вымышленный, как DEMO_USER_ID в scripts/seed_demo.py
-DEBTS_TAB = 1  # вторая кнопка нижнего меню — TAB_IDS в mini_app/src/App.tsx
+TAB_IDS = ["dashboard", "debts", "transactions", "chat"]  # кнопки нижнего меню по порядку — TAB_IDS в mini_app/src/App.tsx
 TODAY_MARK = re.compile(r"\{\{today([+-]\d+)?\}\}")
 # строка браузера на ответ с кодом ≥ 400; разрешена, только если такой код задан в файле ответов
 HTTP_FAIL_LINE = "Failed to load resource: the server responded with a status of"
@@ -128,6 +131,11 @@ def run_steps(page, steps: list[dict], writes: list[dict], out_dir: Path, stem: 
     print("Шагов пользователя:", actions)
 
 
+def on_dialog(dialog) -> None:
+    print("Вопрос:", dialog.message)
+    dialog.accept()
+
+
 def run(args: argparse.Namespace) -> int:
     from playwright.sync_api import Error as PlaywrightError, sync_playwright  # зависимость только для разработки
 
@@ -177,17 +185,20 @@ def run(args: argparse.Namespace) -> int:
                                     color_scheme=args.theme)  # экран — как в scripts/demo_app.py --shots
             page.on("pageerror", lambda error: errors.append(f"ошибка страницы: {error}"))
             page.on("console", on_console)
+            page.on("dialog", on_dialog)
             page.add_init_script(stub)
             page.route("https://telegram.org/js/telegram-web-app.js",
                        lambda route: route.fulfill(content_type="text/javascript", body=""))
             page.route("**/api/**", answer_api)
             try:
                 page.goto(f"http://127.0.0.1:{server.server_address[1]}/")
-                page.locator("nav button").nth(DEBTS_TAB).click()  # ждёт, пока уйдёт заставка
-                wait_state = meta.get("_wait", args.state)
-                page.locator(f'.debts-list[data-state="{wait_state}"]').wait_for(timeout=10_000)  # pages/debts/List.tsx
+                tab = meta.get("_tab", "debts")
+                page.locator("nav button").nth(TAB_IDS.index(tab)).click()  # ждёт, пока уйдёт заставка
+                if tab == "debts":
+                    wait_state = meta.get("_wait", args.state)
+                    page.locator(f'.debts-list[data-state="{wait_state}"]').wait_for(timeout=10_000)  # pages/debts/List.tsx
                 persons = responses.get("GET /api/debts/persons", {})
-                if persons.get("status") == 200 and not persons.get("hold"):
+                if tab == "debts" and persons.get("status") == 200 and not persons.get("hold"):
                     for name in [p["person_name"] for p in persons["body"]]:
                         page.get_by_text(name, exact=True).first.wait_for(timeout=10_000)
                 page.wait_for_timeout(800)  # анимация смены вкладки framer-motion
@@ -210,6 +221,22 @@ def run(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+def run_all(args: argparse.Namespace) -> int:
+    """Все состояния файла × обе темы × ru и uz; код 0, только если ни один прогон не упал."""
+    data = json.loads(args.fixtures.read_text(encoding="utf-8"))
+    states = [key for key in data if key not in ("_about", "app")]
+    failed = []
+    for state in states:
+        for theme in ("light", "dark"):
+            for lang in ("ru", "uz"):
+                print(f"== {state} {theme} {lang}", flush=True)
+                if run(argparse.Namespace(**{**vars(args), "state": state, "theme": theme, "lang": lang})):
+                    failed.append(f"{state} {theme} {lang}")
+    runs = len(states) * 4
+    print(f"Прогонов: {runs}, упало: {len(failed)}" + (f" — {'; '.join(failed)}" if failed else ""))
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python scripts/screen_states.py", description=__doc__.splitlines()[0])
     parser.add_argument("--state", default="list", help="состояние из файла ответов: list, empty, error, loading, person, partial_return и др.")
@@ -219,10 +246,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="папка для снимка (по умолчанию — временная папка системы)")
     parser.add_argument("--bottom", action="store_true", help="снять экран, прокрученный до конца")
     parser.add_argument("--fixtures", type=Path, default=FIXTURES, help="файл ответов API")
+    parser.add_argument("--all", action="store_true", help="все состояния файла в обеих темах на ru и uz; итог — число прогонов и упавших")
     args = parser.parse_args(argv)
     if not (DIST / "index.html").exists():
         sys.exit("Нет сборки Mini App: cd mini_app, npm ci, npm run build")
-    return run(args)
+    return run_all(args) if args.all else run(args)
 
 
 if __name__ == "__main__":
