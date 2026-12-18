@@ -1,6 +1,8 @@
-"""Долги в боте (задание C1): долг из ИИ-разбора пишется сервисом долгов одной транзакцией; голос, фото
-или стикер вместо суммы не роняют обработчик. Обработчики зовутся напрямую, на тестовой базе (bot_db)."""
+"""Долги в боте. C1: долг из ИИ-разбора пишется сервисом долгов одной транзакцией; голос, фото или стикер
+вместо суммы не роняют обработчик. C2: «Приход» и «Расход» в карточке человека — сумма текстом, валюта кнопкой,
+запись сервисом долгов. Обработчики зовутся напрямую, на тестовой базе (bot_db)."""
 import json
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,7 +15,7 @@ from bot.states.debt import PersonDebt
 from conftest import SCENARIO_USER
 from core.ai.parser import _validate_parsed, format_confirmation_text
 from core.services import debts as service
-from test_debt_service import assert_one_truth, database, fetch
+from test_debt_service import USER, add_old_debt, assert_one_truth, database, fetch
 
 pytestmark = pytest.mark.anyio
 
@@ -116,3 +118,231 @@ async def test_not_a_number_amount_refused(kind, raw_amount):
 
     assert parsed["type"] == "unknown"
     assert format_confirmation_text(parsed) == "❓ Не удалось распознать операцию"
+
+
+# --- C2: «Приход» и «Расход» в карточке человека — сумма текстом, валюта кнопкой, запись сервисом долгов ------
+
+def person_state(user: int = SCENARIO_USER) -> FSMContext:
+    """Пустое состояние разговора с ботом одного пользователя."""
+    return FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=user, user_id=user))
+
+
+async def open_side(side: str, person: str = "Сардор", user: int = SCENARIO_USER) -> FSMContext:
+    state = person_state(user=user)
+    await state.set_state(PersonDebt.waiting_income_amount if side == "income" else PersonDebt.waiting_expense_amount)
+    await state.set_data({"person_name": person})
+    return state
+
+
+def typed(text: str, user: int = SCENARIO_USER) -> MagicMock:
+    message = MagicMock()
+    message.text = text
+    message.from_user.id = user
+    message.answer = AsyncMock()
+    return message
+
+
+def pressed(data: str, user: int = SCENARIO_USER) -> MagicMock:
+    callback = MagicMock()
+    callback.data = data
+    callback.from_user.id = user
+    callback.message.edit_text = AsyncMock()
+    callback.message.answer = AsyncMock()
+    callback.answer = AsyncMock()
+    return callback
+
+
+def amount_handler(side: str):
+    return bot_debts.handle_person_income if side == "income" else bot_debts.handle_person_expense
+
+
+def buttons(message: MagicMock) -> list[tuple[str, str]]:
+    markup = message.answer.call_args.kwargs["reply_markup"]
+    return [(b.text, b.callback_data) for row in markup.inline_keyboard for b in row]
+
+
+def said(callback: MagicMock) -> str:
+    """Всё, что бот ответил на нажатие: правка сообщения и новые сообщения."""
+    calls = callback.message.edit_text.call_args_list + callback.message.answer.call_args_list
+    return "\n".join(call.args[0] for call in calls)
+
+
+async def give(sessions, direction: str, amount: str, currency: str, person: str = "Сардор") -> None:
+    async with sessions() as session:
+        await service.issue_debt(session, user_id=SCENARIO_USER, direction=direction, person_name=person,
+                                 amount=Decimal(amount), currency=currency)
+
+
+async def act(side: str, amount: str, currency: str, person: str = "Сардор",
+              user: int = SCENARIO_USER) -> tuple[FSMContext, MagicMock, MagicMock]:
+    """«Приход» или «Расход»: сумма текстом, затем кнопка валюты."""
+    state = await open_side(side, person, user)
+    message = typed(amount, user)
+    await amount_handler(side)(message, state)
+    callback = pressed(f"pdebt:cur:{currency}", user)
+    await bot_debts.handle_person_debt_callback(callback, state)
+    return state, message, callback
+
+
+async def open_debts(engine) -> list[tuple]:
+    return [(d, str(a), str(p), c, s) for d, a, p, c, s in await fetch(
+        engine, "SELECT direction, amount, paid_amount, currency, status FROM debts ORDER BY id")]
+
+
+async def test_income_repays_part(bot_db, fresh_engine, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100000", "UZS")
+
+    state, _, callback = await act("income", "30 000", "UZS")
+
+    assert "70,000 UZS" in said(callback)
+    assert "30,000 UZS" in said(callback)
+    assert await open_debts(fresh_engine) == [("they_owe", "100000.00", "30000.00", "UZS", "partial")]
+    assert await state.get_state() is None
+    await assert_one_truth(fresh_engine)
+
+
+async def test_income_over_remainder_refused_by_service(bot_db, fresh_engine, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100000", "UZS")
+    before = await database(fresh_engine)
+
+    state, _, callback = await act("income", "150000", "UZS")
+
+    assert "Возврат больше остатка: осталось 100000.00 UZS" in said(callback)
+    assert await database(fresh_engine) == before
+    assert await state.get_state() == PersonDebt.waiting_currency.state
+    assert (await state.get_data())["amount"] == "150000"
+    await assert_one_truth(fresh_engine)
+
+
+async def test_income_without_debt_issues_i_owe(bot_db, fresh_engine):
+    state, _, callback = await act("income", "50 000", "UZS")
+
+    assert "50,000 UZS" in said(callback)
+    assert await open_debts(fresh_engine) == [("i_owe", "50000.00", "0.00", "UZS", "active")]
+    assert await state.get_state() is None
+    await assert_one_truth(fresh_engine)
+
+
+async def test_expense_closes_i_owe(bot_db, fresh_engine, scenario_sessions):
+    await give(scenario_sessions, "i_owe", "12.50", "USD")
+
+    _, _, callback = await act("expense", "12,5", "USD")
+
+    assert "12.50 USD" in said(callback)
+    assert "закрыт" in said(callback)
+    assert await open_debts(fresh_engine) == [("i_owe", "12.50", "12.50", "USD", "closed")]
+    await assert_one_truth(fresh_engine)
+
+
+async def test_expense_without_debt_issues_they_owe(bot_db, fresh_engine):
+    _, _, callback = await act("expense", "12.50", "USD")
+
+    assert "12.50 USD" in said(callback)
+    assert await open_debts(fresh_engine) == [("they_owe", "12.50", "0.00", "USD", "active")]
+    await assert_one_truth(fresh_engine)
+
+
+async def test_income_other_currency_leaves_debt_untouched(bot_db, fresh_engine, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100", "USD")
+
+    _, _, callback = await act("income", "50000", "UZS")
+
+    assert await open_debts(fresh_engine) == [("they_owe", "100.00", "0.00", "USD", "active"),
+                                              ("i_owe", "50000.00", "0.00", "UZS", "active")]
+    assert "USD" in said(callback) and "не тронут" in said(callback)
+    await assert_one_truth(fresh_engine)
+
+
+async def test_currency_buttons_debt_currency_first(bot_db, fresh_engine, scenario_sessions):
+    await give(scenario_sessions, "they_owe", "100", "USD")
+    state = await open_side("income")
+    message = typed("10")
+
+    await bot_debts.handle_person_income(message, state)
+
+    assert [data for _, data in buttons(message)] == ["pdebt:cur:USD", "pdebt:cur:UZS", "pdebt:cur:RUB",
+                                                      "pdebt:cancel"]
+    assert await state.get_state() == PersonDebt.waiting_currency.state
+    assert await state.get_data() == {"person_name": "Сардор", "side": "income", "amount": "10"}
+
+
+@pytest.mark.parametrize("side", ["income", "expense"])
+@pytest.mark.parametrize("text, amount", [("12,5", "12.5"), ("12.50", "12.50"), ("50 000", "50000")])
+async def test_amount_accepted(bot_db, fresh_engine, side, text, amount):
+    state = await open_side(side)
+
+    await amount_handler(side)(typed(text), state)
+
+    assert await state.get_state() == PersonDebt.waiting_currency.state
+    assert (await state.get_data())["amount"] == amount
+
+
+@pytest.mark.parametrize("side", ["income", "expense"])
+@pytest.mark.parametrize("text", ["1e3", "abc", "0", "-5", "NaN", "1.005", "Infinity", "12,50,0"])
+async def test_amount_refused_keeps_waiting(bot_db, fresh_engine, side, text):
+    state = await open_side(side)
+    waiting = await state.get_state()
+    message = typed(text)
+
+    await amount_handler(side)(message, state)
+
+    assert "Введи" in message.answer.call_args.args[0]
+    assert await state.get_state() == waiting
+    assert await state.get_data() == {"person_name": "Сардор"}
+    assert await database(fresh_engine) == {"debts": [], "transactions": [], "debt_links": []}
+
+
+@pytest.mark.parametrize("side", ["income", "expense"])
+@pytest.mark.parametrize("step", ["amount", "currency"])
+async def test_cancel_on_each_step(bot_db, fresh_engine, side, step):
+    state = await open_side(side)
+    if step == "currency":
+        await amount_handler(side)(typed("100"), state)
+    callback = pressed("pdebt:cancel")
+
+    await bot_debts.handle_person_debt_callback(callback, state)
+
+    assert "Отмен" in said(callback)
+    assert await state.get_state() is None
+    assert await state.get_data() == {}
+    assert await database(fresh_engine) == {"debts": [], "transactions": [], "debt_links": []}
+
+
+async def test_currency_press_without_state_asks_to_restart(bot_db, fresh_engine):
+    callback = pressed("pdebt:cur:UZS")
+
+    await bot_debts.handle_person_debt_callback(callback, person_state())
+
+    assert "заново" in said(callback)
+    assert await database(fresh_engine) == {"debts": [], "transactions": [], "debt_links": []}
+
+
+async def test_currency_press_on_amount_step_asks_to_restart(bot_db, fresh_engine):
+    # старая клавиатура валют, а человек уже начал новый «Приход» — старую сумму не пишем
+    state = await open_side("income")
+    await state.update_data(side="expense", amount="100")
+    callback = pressed("pdebt:cur:UZS")
+
+    await bot_debts.handle_person_debt_callback(callback, state)
+
+    assert "заново" in said(callback)
+    assert await database(fresh_engine) == {"debts": [], "transactions": [], "debt_links": []}
+
+
+async def test_old_currency_button_shown(bot_db, fresh_engine, scenario_sessions):
+    await add_old_debt(scenario_sessions, "EUR", Decimal("100"))
+    state = await open_side("income", user=USER)
+    message = typed("30", USER)
+
+    await bot_debts.handle_person_income(message, state)
+
+    assert [data for _, data in buttons(message)][0] == "pdebt:cur:EUR"
+
+
+@pytest.mark.xfail(strict=True, reason="ждёт шага сервиса, вопрос 41")
+async def test_old_currency_repaid(bot_db, fresh_engine, scenario_sessions):
+    await add_old_debt(scenario_sessions, "EUR", Decimal("100"))
+
+    await act("income", "30", "EUR", user=USER)
+
+    assert await open_debts(fresh_engine) == [("they_owe", "100.00", "30.00", "EUR", "partial")]

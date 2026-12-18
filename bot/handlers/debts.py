@@ -1,22 +1,22 @@
+import re
 from datetime import datetime
 from decimal import Decimal
 from html import escape
-
-from core.utils.tz import now_tashkent
 
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from bot.keyboards.confirm import person_action_keyboard, person_list_keyboard
+from bot.keyboards.confirm import (
+    person_action_keyboard, person_cancel_keyboard, person_currency_keyboard, person_list_keyboard,
+)
 from bot.states.debt import PersonDebt
 from core.ai.parser import format_amount
-from core.services.debts import DebtServiceError, issue_debt
+from core.services.debts import CURRENCIES, DebtServiceError, debt_totals, issue_debt, repay_debts
 from db.base import async_session_maker
 from db.models.debt import DebtDirection
 from db.repositories.debt_repo import DebtRepository
-from db.repositories.transaction_repo import TransactionRepository
 
 router = Router()
 
@@ -165,12 +165,12 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
     # ── Приход: человек вернул деньги ─────────────────────
     if action == "income":
         await state.set_state(PersonDebt.waiting_income_amount)
-        await state.update_data(person_idx=idx, person_name=person_name)
+        await state.set_data({"person_name": person_name})  # без суммы и валюты прошлого, брошенного шага
         await callback.message.edit_text(
             f"📥 <b>Получил от {escape(person_name)}</b>\n\n"
             "Введи сумму:",
             parse_mode="HTML",
-            reply_markup=None,
+            reply_markup=person_cancel_keyboard(),
         )
         await callback.answer()
         return
@@ -178,12 +178,12 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
     # ── Расход: я дал деньги ──────────────────────────────
     if action == "expense":
         await state.set_state(PersonDebt.waiting_expense_amount)
-        await state.update_data(person_idx=idx, person_name=person_name)
+        await state.set_data({"person_name": person_name})
         await callback.message.edit_text(
             f"📤 <b>Дал {escape(person_name)}</b>\n\n"
             "Введи сумму:",
             parse_mode="HTML",
-            reply_markup=None,
+            reply_markup=person_cancel_keyboard(),
         )
         await callback.answer()
         return
@@ -191,111 +191,111 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@router.message(PersonDebt.waiting_income_amount)
-async def handle_person_income(message: Message, state: FSMContext):
-    """Человек вернул деньги → погашаем или уменьшаем долг."""
+# «Приход» гасит «мне должны», «Расход» — «я должен»; без остатка в валюте — новый долг встречного направления
+_REPAYS = {"income": "they_owe", "expense": "i_owe"}
+_ISSUES = {"income": "i_owe", "expense": "they_owe"}
+_TITLES = {"income": "Приход", "expense": "Расход"}
+_AMOUNT = re.compile(r"\d{1,13}(\.\d{1,2})?")  # как у сервиса: до 13 цифр до точки и до двух после
+
+
+def _parse_amount(text: str) -> str | None:
+    """Сумма текстом: «12,5», «12.50», «50 000» — строка для Decimal; иначе None (1e3, NaN, 0, −5, три знака)."""
+    text = re.sub(r"\s", "", text).replace(",", ".")
+    return text if _AMOUNT.fullmatch(text) and Decimal(text) > 0 else None
+
+
+def _open_currencies(totals: dict, direction: str) -> list[str]:
+    """Валюты, где у человека есть остаток в этом направлении."""
+    return sorted(currency for (d, currency), left in totals.items() if d == direction and left > 0)
+
+
+async def _take_amount(message: Message, state: FSMContext, side: str) -> None:
     if message.text is None:  # голос, фото, стикер — ждём сумму дальше
         await message.answer("❌ Введи сумму текстом:")
         return
-    text = message.text.strip().replace(" ", "").replace(",", ".")
-    try:
-        amount = float(text)
-        if amount <= 0:
-            raise ValueError
-    except ValueError:
-        await message.answer("❌ Введи корректную сумму числом:")
+    amount = _parse_amount(message.text)
+    if amount is None:
+        await message.answer("❌ Введи сумму числом больше 0, до двух знаков после точки, например 12.50:")
         return
-
-    data = await state.get_data()
-    person_name = data["person_name"]
-    user_id = message.from_user.id
-    await state.clear()
-
+    person_name = (await state.get_data())["person_name"]
     async with async_session_maker() as session:
-        repo = DebtRepository(session)
-        # Ищем первый активный долг "они мне должны"
-        all_debts = await repo.get_by_person(user_id, person_name)
-        they_owe_debts = [
-            d for d in all_debts
-            if d.direction == "they_owe" and d.status != "closed"
-        ]
+        totals = await debt_totals(session, user_id=message.from_user.id, person_name=person_name)
+    first = _open_currencies(totals, _REPAYS[side])
+    await state.update_data(side=side, amount=amount)
+    await state.set_state(PersonDebt.waiting_currency)
+    await message.answer(
+        f"💰 Сумма {amount} — выбери валюту:",
+        reply_markup=person_currency_keyboard(first + [c for c in CURRENCIES if c not in first]),
+    )
 
-        tx_repo = TransactionRepository(session)
-        if they_owe_debts:
-            debt = they_owe_debts[0]
-            remaining = float(debt.amount) - float(debt.paid_amount)
-            updated = await repo.mark_returned(debt.id, user_id, amount if amount < remaining else None)
-            await tx_repo.create(
-                user_id=user_id, type="income", amount=amount, currency=debt.currency,
-                category="Долг возвращён", description=f"Вернул долг: {person_name}",
-                source="debt_returned", date=now_tashkent(),
-            )
-            status = "закрыт ✅" if updated.status == "closed" else f"остаток {float(updated.amount) - float(updated.paid_amount):,.0f}"
-            await message.answer(
-                f"✅ Записано! {escape(person_name)} вернул <b>{amount:,.0f}</b> сум\n"
-                f"📌 Долг {status}",
-                parse_mode="HTML",
-            )
-        else:
-            # Нет их долга — создаём новый (уменьшаем мой долг перед ними)
-            await repo.create(
-                user_id=user_id,
-                direction=DebtDirection.I_OWE,
-                person_name=person_name,
-                amount=amount,
-                currency="UZS",
-                description="Приход",
-            )
-            await tx_repo.create(
-                user_id=user_id, type="income", amount=amount, currency="UZS",
-                category="Долг возвращён", description=f"Вернул долг: {person_name}",
-                source="debt_returned", date=now_tashkent(),
-            )
-            await message.answer(
-                f"✅ Записано! Получил от {escape(person_name)}: <b>{amount:,.0f} сум</b>",
-                parse_mode="HTML",
-            )
+
+@router.message(PersonDebt.waiting_income_amount)
+async def handle_person_income(message: Message, state: FSMContext):
+    """Человек вернул деньги: сумма текстом, затем кнопка валюты."""
+    await _take_amount(message, state, "income")
 
 
 @router.message(PersonDebt.waiting_expense_amount)
 async def handle_person_expense(message: Message, state: FSMContext):
-    """Я дал деньги → создаём новый долг или увеличиваем существующий."""
-    if message.text is None:  # голос, фото, стикер — ждём сумму дальше
-        await message.answer("❌ Введи сумму текстом:")
-        return
-    text = message.text.strip().replace(" ", "").replace(",", ".")
-    try:
-        amount = float(text)
-        if amount <= 0:
-            raise ValueError
-    except ValueError:
-        await message.answer("❌ Введи корректную сумму числом:")
+    """Я дал деньги: сумма текстом, затем кнопка валюты."""
+    await _take_amount(message, state, "expense")
+
+
+async def _write(user_id: int, person_name: str, side: str, amount: str, currency: str) -> str:
+    """Пишет «Приход» или «Расход» сервисом долгов; возвращает ответ (HTML). Отказ сервиса — DebtServiceError."""
+    repays = _REPAYS[side]
+    name = escape(person_name)
+    shown = format_amount(Decimal(amount), currency)
+    async with async_session_maker() as session:
+        totals = await debt_totals(session, user_id=user_id, person_name=person_name)
+        if totals.get((repays, currency), 0) > 0:
+            await repay_debts(session, user_id=user_id, direction=repays, person_name=person_name,
+                              amount=amount, currency=currency, description=_TITLES[side])
+            left = (await debt_totals(session, user_id=user_id, person_name=person_name)).get((repays, currency))
+            head = f"{name} вернул" if side == "income" else f"Отдал {name}"
+            status = f"Остаток: <b>{format_amount(left, currency)}</b>" if left else "Долг закрыт ✅"
+            return f"✅ Записано! {head} <b>{shown}</b>\n📌 {status}"
+        issues = _ISSUES[side]
+        await issue_debt(session, user_id=user_id, direction=issues, person_name=person_name,
+                         amount=amount, currency=currency, description=_TITLES[side])
+        owed = (await debt_totals(session, user_id=user_id, person_name=person_name))[(issues, currency)]
+    if side == "income":
+        text = f"✅ Записано! Получил от {name} <b>{shown}</b>\n📤 Я должен {name}: <b>{format_amount(owed, currency)}</b>"
+    else:
+        text = f"✅ Записано! Дал {name} <b>{shown}</b>\n📥 {name} должен мне: <b>{format_amount(owed, currency)}</b>"
+    untouched = _open_currencies(totals, repays)
+    if untouched:
+        whose = f"{name} должен мне" if side == "income" else f"Я должен {name}"
+        text += f"\nℹ️ {whose} в {escape(', '.join(untouched))} — этот долг не тронут: валюты не складываются"
+    return text
+
+
+@router.callback_query(F.data.startswith("pdebt:"))
+async def handle_person_debt_callback(callback: CallbackQuery, state: FSMContext):
+    """Кнопки «Приход» и «Расход»: «Отмена» на шаге суммы или валюты и кнопка валюты."""
+    if callback.data == "pdebt:cancel":
+        await state.clear()
+        await callback.message.edit_text("Отменено, ничего не записано.", reply_markup=None)
+        await callback.answer()
         return
 
     data = await state.get_data()
-    person_name = data["person_name"]
-    user_id = message.from_user.id
+    waiting = await state.get_state() == PersonDebt.waiting_currency.state
+    if not waiting or not {"side", "amount", "person_name"} <= data.keys():
+        await callback.message.edit_text("⏳ Шаг устарел — начни заново: /debts", reply_markup=None)
+        await callback.answer()
+        return
+
+    currency = callback.data.split(":", 2)[2]
+    try:
+        text = await _write(callback.from_user.id, data["person_name"], data["side"], data["amount"], currency)
+    except DebtServiceError as error:  # база та же, состояние то же: можно выбрать другую валюту или «Отмена»
+        await callback.message.answer(
+            f"❌ {escape(str(error))}\nВыбери другую валюту или нажми «Отмена».",
+            reply_markup=callback.message.reply_markup,
+        )
+        await callback.answer()
+        return
     await state.clear()
-
-    async with async_session_maker() as session:
-        repo = DebtRepository(session)
-        tx_repo = TransactionRepository(session)
-        await repo.create(
-            user_id=user_id,
-            direction=DebtDirection.THEY_OWE,
-            person_name=person_name,
-            amount=amount,
-            currency="UZS",
-            description="Расход",
-        )
-        await tx_repo.create(
-            user_id=user_id, type="expense", amount=amount, currency="UZS",
-            category="Долг выдан", description=f"Дал в долг: {person_name}",
-            source="debt_given", date=now_tashkent(),
-        )
-
-    await message.answer(
-        f"✅ Записано! Дал {escape(person_name)}: <b>{amount:,.0f} сум</b>\n"
-        f"📤 Долг {escape(person_name)} увеличен",
-        parse_mode="HTML",
-    )
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=None)
+    await callback.answer()

@@ -59,3 +59,20 @@ def credit_action_keyboard(credit_id: int) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="📋 График платежей", callback_data=f"credit:schedule:{credit_id}")],
         [InlineKeyboardButton(text="◀️ Назад", callback_data="credit:list")],
     ])
+
+
+_PERSON_CANCEL = InlineKeyboardButton(text="❌ Отмена", callback_data="pdebt:cancel")
+
+
+def person_cancel_keyboard() -> InlineKeyboardMarkup:
+    """«Приход» и «Расход», шаг суммы: только «Отмена»."""
+    return InlineKeyboardMarkup(inline_keyboard=[[_PERSON_CANCEL]])
+
+
+def person_currency_keyboard(currencies: list[str]) -> InlineKeyboardMarkup:
+    """«Приход» и «Расход», шаг валюты: валюты в данном порядке и «Отмена». Префикс pdebt:, не person:
+    (там третья часть — номер человека)."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=code, callback_data=f"pdebt:cur:{code}") for code in currencies],
+        [_PERSON_CANCEL],
+    ])
