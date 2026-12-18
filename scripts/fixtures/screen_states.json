@@ -1,0 +1,34 @@
+{
+  "_about": "Ответы API для scripts/screen_states.py: ключ — «МЕТОД путь» без параметров запроса. common — запросы, которые Mini App шлёт по пути к вкладке «Долги» (главная, настройки, сессия); states — ответы своего состояния, поверх common. Люди вымышленные — из scripts/seed_demo.py, суммы — как их свёл бы api/routers/debts.py:list_persons (закрытые долги удалены из they_owe/i_owe, новые сверху).",
+  "common": {
+    "GET /api/users/settings": {"pulse_enabled": false, "daily_report_enabled": false, "onboarding_done": true, "features_version": 0, "lang": "ru"},
+    "POST /api/session/start": {"session_id": 1},
+    "POST /api/session/ping": {"ok": true},
+    "POST /api/session/end": {"ok": true},
+    "GET /api/dashboard/": {
+      "month": {"year": 2026, "month": 12},
+      "summary": {"income": {}, "expense": {}},
+      "top_categories": [],
+      "debts": {"they_owe_me": 0, "i_owe": 0},
+      "credits": {"total_remaining": 0, "count": 0}
+    },
+    "GET /api/transactions/summary": {"summary": {"income": {}, "expense": {}}, "categories": []},
+    "GET /api/goals/": [],
+    "GET /api/leaderboard/": {"top10": [], "me": null, "total_users": 0},
+    "GET /api/dashboard/forecast": {"days_elapsed": 0, "days_total": 31, "spent_so_far": 0, "projected_total": 0, "last_month_total": 0, "diff_pct": null, "top_growing_category": null}
+  },
+  "states": {
+    "list": {
+      "GET /api/debts/persons": [
+        {"person_name": "Камола", "they_owe": {}, "i_owe": {"RUB": 2000.0}, "total_count": 1, "active_count": 1},
+        {"person_name": "Тимур", "they_owe": {"UZS": 1500000.0, "USD": 100.0}, "i_owe": {}, "total_count": 3, "active_count": 1},
+        {"person_name": "Азиз", "they_owe": {"UZS": 200000.0}, "i_owe": {}, "total_count": 1, "active_count": 1},
+        {"person_name": "Нодира", "they_owe": {}, "i_owe": {"USD": 50.0}, "total_count": 1, "active_count": 1},
+        {"person_name": "Жасур", "they_owe": {}, "i_owe": {}, "total_count": 2, "active_count": 0}
+      ]
+    },
+    "empty": {
+      "GET /api/debts/persons": []
+    }
+  }
+}
