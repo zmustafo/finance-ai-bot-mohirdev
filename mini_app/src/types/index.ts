@@ -88,6 +88,10 @@ export interface PersonTx {
 
 export interface PersonDetailData {
   person_name: string
+  // остатки и сроки по парам направление–валюта, как у человека в списке (договор API, 3.3); старый сервер их не отдаёт
+  they_owe?: PersonSummary['they_owe']
+  i_owe?: PersonSummary['i_owe']
+  due?: PersonSummary['due']
   debts: Debt[]
   transactions: PersonTx[]
 }

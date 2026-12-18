@@ -280,6 +280,15 @@ export const translations = {
       errCents: 'Не больше двух знаков после запятой',
       errField: 'Проверьте это поле',
     },
+    // Карточка человека и лист «Частично» (pages/debts/Person.tsx, PartialSheet.tsx) — строки словаря прототипа, новые ключи
+    debtsPerson: {
+      partial: 'Частично',
+      partialAria: (s: string) => `Частичный возврат: остаток ${s}`,
+      partThey: 'Мне вернули часть', partMe: 'Я вернул часть',
+      rest: (s: string) => `Остаток: ${s}`,
+      tooMuch: (s: string) => `Больше остатка (${s}). Вернули всё — нажмите «Закрыть»`,
+      gaveBtn: 'Я дал в долг', tookBtn: 'Я взял в долг',
+    },
   },
   uz: {
     nav: {
@@ -581,6 +590,14 @@ export const translations = {
       errRefused: 'Server yozuvni qabul qilmadi',
       errCents: "Verguldan keyin ikki xonadan ko'p emas",
       errField: 'Bu maydonni tekshiring',
+    },
+    debtsPerson: {
+      partial: 'Qisman',
+      partialAria: (s: string) => `Qisman qaytarish: qoldiq ${s}`,
+      partThey: 'Menga qisman qaytarildi', partMe: 'Qisman qaytardim',
+      rest: (s: string) => `Qoldiq: ${s}`,
+      tooMuch: (s: string) => `Qoldiqdan ko'p (${s}). Hammasi qaytarilgan bo'lsa — «Yopish»ni bosing`,
+      gaveBtn: 'Qarz berdim', tookBtn: 'Qarz oldim',
     },
   },
 }

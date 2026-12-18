@@ -1,19 +1,19 @@
-/* Список вкладки «Долги» — по прототипу docs/design/dolgi-prototype.html (классы .top, .totals, .sec, .row, .due, .center, .sk, .bar).
+/* Список вкладки «Долги» и карточка человека — по прототипу docs/design/dolgi-prototype.html (классы .top, .totals, .sec, .row, .due, .center, .sk, .bar).
    Всё под корневым .debts-list; цвета — только токены index.css, тёмный текст на цветном фоне — --ink. */
 
 .debts-list { padding-bottom: 88px; /* высота полосы «Новый долг» над нижним меню */ }
-.debts-list button { font: inherit; color: inherit; cursor: pointer; }
-.debts-list :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.debts-list .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.debts-list p, .debts-list h1, .debts-list h2, .debts-list ul { margin: 0; }
+:is(.debts-list, .debts-person) button { font: inherit; color: inherit; cursor: pointer; }
+:is(.debts-list, .debts-person) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.debts-list, .debts-person) .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:is(.debts-list, .debts-person) :is(p, h1, h2, ul) { margin: 0; }
 
-.debts-list .top { display: flex; align-items: center; padding: calc(var(--safe-top, 0px) + 20px) 16px 14px 20px; min-height: 76px; }
-.debts-list .top h1 { font-size: 22px; font-weight: 800; }
+:is(.debts-list, .debts-person) .top { display: flex; align-items: center; padding: calc(var(--safe-top, 0px) + 20px) 16px 14px 20px; min-height: 76px; }
+:is(.debts-list, .debts-person) .top h1 { font-size: 22px; font-weight: 800; }
 
-.debts-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
-.debts-list .dot.they { background: var(--green); }
-.debts-list .dot.me { background: var(--red); }
-.debts-list .cur { font-size: .8em; font-weight: 600; }
+:is(.debts-list, .debts-person) .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+:is(.debts-list, .debts-person) .dot.they { background: var(--green); }
+:is(.debts-list, .debts-person) .dot.me { background: var(--red); }
+:is(.debts-list, .debts-person) .cur { font-size: .8em; font-weight: 600; }
 
 .debts-list .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 16px 18px; }
 .debts-list .tot { border-radius: var(--radius-lg); padding: 12px 14px 14px; min-width: 0; }
@@ -48,9 +48,9 @@
 .debts-list .row-add { width: 50px; flex: none; border: 0; border-left: 1px solid var(--border); background: none; color: var(--text-2); display: flex; align-items: center; justify-content: center; }
 .debts-list .row-add:focus-visible { outline-offset: -2px; border-radius: 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0; }
 
-.debts-list .due { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
-.debts-list .due-over { background: var(--red-bg); color: var(--text); }
-.debts-list .due-today { background: var(--gold-bg); color: var(--text); }
+:is(.debts-list, .debts-person) .due { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+:is(.debts-list, .debts-person) .due-over { background: var(--red-bg); color: var(--text); }
+:is(.debts-list, .debts-person) .due-today { background: var(--gold-bg); color: var(--text); }
 
 .debts-list .center { text-align: center; padding: 56px 28px 0; }
 .debts-list .center .big { font-size: 48px; line-height: 1; }
@@ -70,3 +70,28 @@
 .debts-list .sk.wide { height: 96px; }
 @keyframes debts-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .debts-list .sk { animation: none; } }
+
+/* Карточка человека — по прототипу (.top, .back, .bal, .acts, .btn); корень .debts-person (pages/debts/Person.tsx) */
+.debts-person { padding-bottom: 80px; /* над нижним меню */ }
+.debts-person .top { gap: 10px; }
+.debts-person .top h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.debts-person .back { min-height: 44px; padding: 8px 12px 8px 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border-2); display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; flex: none; }
+.debts-person .btn { min-height: 44px; min-width: 44px; padding: 8px 14px; border-radius: var(--radius-md); border: 1px solid transparent; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.debts-person .btn-2 { background: var(--surface-2); color: var(--text); border-color: var(--border-2); }
+.debts-person .bal { display: flex; margin: 0 16px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.debts-person .bal::before { content: ''; width: 4px; flex: none; background: var(--border-2); }
+.debts-person .bal.they::before { background: var(--green); }
+.debts-person .bal.me::before { background: var(--red); }
+.debts-person .bal-in { flex: 1; min-width: 0; padding: 12px 14px 14px; }
+.debts-person .bal-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.debts-person .bal-dir { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
+.debts-person .bal-amt { font-size: 24px; font-weight: 800; white-space: nowrap; }
+.debts-person .bal-due { margin-top: 6px; }
+.debts-person .bal-act { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.debts-person .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 16px 18px; }
+.debts-person .acts .wide { grid-column: 1 / -1; }
+
+/* Лист «Частично» (pages/debts/PartialSheet.tsx) — лист вынесен в body, поэтому под .sheet-layer, как components/sheet.css */
+.sheet-layer .sub-head { font-size: 15px; color: var(--text-2); margin-bottom: 12px; }
+.sheet-layer .with-cur { display: flex; align-items: center; gap: 10px; }
+.sheet-layer .cur-tag { font-size: 15px; font-weight: 700; color: var(--text-2); }
