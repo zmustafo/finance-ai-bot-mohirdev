@@ -2,7 +2,8 @@
 месяца и долги из прототипа docs/design/dolgi-prototype.html (массивы PEOPLE, DEBTS, PAYS).
 
     python -m scripts.seed_demo            база finance_demo на 127.0.0.1; нет базы — создаётся, таблицы — как старт API
-    python -m scripts.seed_demo --url URL  другая своя база: только 127.0.0.1 и имя finance_demo или finance_test_*
+    python -m scripts.seed_demo --url URL  другая своя база: только 127.0.0.1, имя finance_demo или finance_test_*
+                                           и адрес без параметров запроса (?…); пароль — в PGPASSWORD
 
 На сервер не попадает. Повторный запуск удаляет прежние записи демо-пользователя и пишет их заново — то же
 состояние без дублей; записи других пользователей не трогает. Долги — только сервисом core/services/debts.py
@@ -29,7 +30,9 @@ for _key, _value in DEMO_ENV.items():
     os.environ.setdefault(_key, _value)
 
 from sqlalchemy import delete, or_, select, text  # noqa: E402
+from asyncpg import InterfaceError, PostgresError  # noqa: E402
 from sqlalchemy.engine import URL, make_url  # noqa: E402
+from sqlalchemy.exc import DBAPIError  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
@@ -85,9 +88,16 @@ class Refused(RuntimeError):
     """Отказ: база не своя — к ней не подключались, в ней ничего не изменилось."""
 
 
+class NoAccess(RuntimeError):
+    """К своей базе не подключиться или в ней нет прав: одна строка — адрес без пароля и что делать."""
+
+
 def demo_url(url) -> URL:
-    """Адрес своей базы для демо-данных; отказ для другого хоста или имени — как проверка в tests/conftest.py."""
+    """Адрес своей базы для демо-данных; отказ для другого хоста или имени — как проверка в tests/conftest.py —
+    и для адреса с параметрами запроса: подключение должно идти туда, куда указывают хост и имя базы."""
     url = make_url(url)
+    if url.query:
+        raise Refused("демо-данные — только по адресу без параметров запроса (?…)")
     if url.host != "127.0.0.1":
         raise Refused(f"демо-данные — только в базе на 127.0.0.1, а не на {url.host}")
     if not ALLOWED_DB_NAME.fullmatch(url.database or ""):
@@ -95,15 +105,16 @@ def demo_url(url) -> URL:
     return url.set(drivername="postgresql+asyncpg")
 
 
-async def _create_database(url: URL) -> None:
-    """Нет базы — создаёт её (через служебную базу postgres того же сервера) и таблицы, как старт API: create_all
-    и START_SQL. Других записей в новой базе ещё нет; имя базы уже проверено в demo_url."""
+async def _prepare_database(url: URL) -> None:
+    """Нет базы — создаёт её через служебную базу postgres того же сервера; имя уже проверено в demo_url. Таблицы —
+    при каждом запуске, как старт API: create_all и START_SQL повторяемы, поэтому прерванный первый запуск
+    и новая колонка после засева следующий запуск не ломают."""
     server = create_async_engine(url.set(database="postgres"), poolclass=NullPool, isolation_level="AUTOCOMMIT")
     try:
         async with server.connect() as conn:
-            if await conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": url.database}):
-                return
-            await conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+            if not await conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :name"),
+                                     {"name": url.database}):
+                await conn.execute(text(f'CREATE DATABASE "{url.database}"'))
     finally:
         await server.dispose()
     engine = create_async_engine(url, poolclass=NullPool)
@@ -114,6 +125,28 @@ async def _create_database(url: URL) -> None:
                 await conn.execute(text(sql))
     finally:
         await engine.dispose()
+
+
+# Что не так с подключением, по коду SQLSTATE ответа сервера
+ACCESS_PROBLEMS = {
+    "28P01": "пароль не подошёл или пользователя {user} нет — пароль задай в PGPASSWORD",
+    "28000": "пользователя {user} нет или вход ему закрыт",
+    "42501": "у пользователя {user} нет права создать базу {database}",
+}
+
+
+def access_hint(url: URL, error: BaseException) -> str:
+    """Одна строка вместо трассировки: адрес без пароля, что не так и где сказано, что делать."""
+    if isinstance(error, OSError):
+        problem = f"сервер {url.host}:{url.port or 5432} не отвечает — запусти PostgreSQL"
+    else:
+        orig = getattr(error, "orig", None)
+        state = getattr(error, "sqlstate", None) or getattr(orig, "sqlstate", None)
+        template = ACCESS_PROBLEMS.get(state)
+        first_line = (str(orig or error).strip().splitlines() or [type(error).__name__])[0]
+        problem = template.format(user=url.username, database=url.database) if template else first_line
+    return (f"Нет доступа к базе {url.render_as_string(hide_password=True)}: {problem}. "
+            "Что делать — README.md, раздел «Демо-данные».")
 
 
 async def _reset_user(session: AsyncSession) -> None:
@@ -161,9 +194,13 @@ def _money(totals: dict, direction: str) -> str:
 
 
 async def seed(url=DEMO_DB_URL) -> str:
-    """Пишет демо-данные в свою базу url; возвращает отчёт. Чужая база — Refused до подключения к ней."""
+    """Пишет демо-данные в свою базу url; возвращает отчёт. Чужая база — Refused до подключения к ней;
+    к своей не подключиться или нет прав — NoAccess."""
     url = demo_url(url)
-    await _create_database(url)
+    try:
+        await _prepare_database(url)
+    except (OSError, PostgresError, InterfaceError, DBAPIError) as error:
+        raise NoAccess(access_hint(url, error)) from None
     engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
@@ -189,8 +226,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     args = parser.parse_args(argv)
     try:
         print(asyncio.run(seed(args.url)))
-    except Refused as refused:
-        sys.exit(str(refused))
+    except (Refused, NoAccess) as stop:
+        sys.exit(str(stop))
 
 
 if __name__ == "__main__":

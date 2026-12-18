@@ -1,12 +1,13 @@
 """Демо-данные (scripts/seed_demo.py): итоги долгов прототипа, повторный запуск без дублей, записи других
-пользователей на месте, отказ для чужой базы. База — своя finance_test_fresh из tests/conftest.py."""
+пользователей на месте, отказ для чужой базы и адреса с параметрами запроса, одна понятная строка вместо
+трассировки, когда к базе не подключиться. База — своя finance_test_fresh из tests/conftest.py."""
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from core.services.debts import debt_totals
+from core.services.debts import debt_totals, issue_debt
 from core.utils.tz import today_tashkent
 from db.models import Debt, DebtLink, Transaction, User
 from scripts import seed_demo
@@ -42,6 +43,17 @@ async def demo_rows(sessions) -> dict[str, int]:
         return {name: await session.scalar(query) for name, query in queries.items()}
 
 
+async def other_rows(sessions) -> tuple[int, int, int]:
+    """Операции, долги и связи другого пользователя."""
+    queries = (
+        select(func.count()).select_from(Transaction).where(Transaction.user_id == OTHER_USER),
+        select(func.count()).select_from(Debt).where(Debt.user_id == OTHER_USER),
+        select(func.count()).select_from(DebtLink).join(Debt).where(Debt.user_id == OTHER_USER),
+    )
+    async with sessions() as session:
+        return tuple([await session.scalar(query) for query in queries])
+
+
 @pytest.mark.anyio
 async def test_seed_gives_prototype_totals_and_closes_jasur(fresh_db_url, sessions):
     """Долги записаны сервисом так, что итоги по валютам — как в прототипе, а долг Жасура возвращён полностью."""
@@ -70,11 +82,12 @@ async def test_demo_user_opens_app_and_operations_are_this_month(fresh_db_url, s
 
 @pytest.mark.anyio
 async def test_second_run_gives_same_state_and_keeps_other_users(fresh_db_url, sessions):
-    """Повторный запуск — те же итоги и то же число записей, без дублей; запись другого пользователя на месте."""
+    """Повторный запуск — те же итоги и то же число записей, без дублей; долг другого пользователя, выданный
+    сервисом, — долг, операция и связь — на месте."""
     async with sessions() as session:
-        session.add(Transaction(user_id=OTHER_USER, type="expense", amount=Decimal("1000"), currency="UZS",
-                                category="Прочее"))
-        await session.commit()
+        await issue_debt(session, user_id=OTHER_USER, direction="they_owe", person_name="Сосед",
+                         amount=Decimal("1000"), currency="UZS")
+    before = await other_rows(sessions)
 
     await seed_demo.seed(fresh_db_url)
     first = (await totals(sessions), await demo_rows(sessions))
@@ -83,17 +96,48 @@ async def test_second_run_gives_same_state_and_keeps_other_users(fresh_db_url, s
     # 21 операция месяца и по операции на каждую из 8 выдач и возвратов; у каждой выдачи и возврата — одна связь
     assert first == (PROTOTYPE_TOTALS, {"users": 1, "transactions": 29, "debts": 6, "debt_links": 8})
     assert (await totals(sessions), await demo_rows(sessions)) == first
-    async with sessions() as session:
-        other = await session.scalar(select(func.count()).select_from(Transaction)
-                                     .where(Transaction.user_id == OTHER_USER))
-    assert other == 1
+    assert before == (1, 1, 1)
+    assert await other_rows(sessions) == before
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("change", [{"host": "localhost"}, {"database": "finance_test"}])
-async def test_refuses_other_host_or_database(fresh_db_url, sessions, change):
-    """Чужой хост или имя базы — отказ до подключения; localhost ведёт в ту же базу — в ней ничего не появилось."""
+@pytest.mark.parametrize("change", [{"host": "localhost"}, {"database": "finance_test"},
+                                    {"query": {"timeout": "10"}}])
+async def test_refuses_other_host_database_or_query(fresh_db_url, sessions, change):
+    """Чужой хост, имя базы или адрес с параметрами запроса — отказ до подключения; localhost и адрес
+    с параметром ведут в ту же базу — в ней ничего не появилось."""
     with pytest.raises(seed_demo.Refused):
         await seed_demo.seed(fresh_db_url.set(**change))
 
     assert await demo_rows(sessions) == {"users": 0, "transactions": 0, "debts": 0, "debt_links": 0}
+
+
+class FakePostgresError(Exception):
+    """Ошибка сервера с кодом SQLSTATE — как у asyncpg."""
+
+    def __init__(self, sqlstate: str):
+        super().__init__("сообщение сервера")
+        self.sqlstate = sqlstate
+
+
+@pytest.mark.parametrize("error, reason", [
+    (ConnectionRefusedError(), "не отвечает"),
+    (FakePostgresError("28P01"), "PGPASSWORD"),
+    (FakePostgresError("28000"), "пользователя postgres нет"),
+    (FakePostgresError("42501"), "права создать базу"),
+])
+def test_access_hint_is_one_line_without_password(error, reason):
+    """Нет подключения, пароль, пользователь или права — одна строка: адрес без пароля и что делать."""
+    url = seed_demo.demo_url("postgresql+asyncpg://postgres:secret@127.0.0.1:5432/finance_demo")
+
+    hint = seed_demo.access_hint(url, error)
+
+    assert reason in hint and "@127.0.0.1:5432/finance_demo" in hint and "README" in hint
+    assert "secret" not in hint and "\n" not in hint
+
+
+@pytest.mark.anyio
+async def test_unreachable_server_gives_one_line(fresh_db_url):
+    """Сервер не отвечает — отказ одной строкой, а не трассировка."""
+    with pytest.raises(seed_demo.NoAccess, match="не отвечает"):
+        await seed_demo.seed(fresh_db_url.set(port=1))

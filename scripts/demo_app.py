@@ -25,7 +25,10 @@ from scripts.seed_demo import DEMO_ENV, DEMO_USER_ID
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 8000
 BASE = f"http://127.0.0.1:{PORT}"
-SHOTS = (("Главная", "01-dashboard.png"), ("Мониторинг", "02-transactions.png"), ("Долги", "03-debts.png"))
+# (вкладка, файл, до какой строки прокрутить): на «Мониторинге» сверху — сегодняшние операции по долгам,
+# под ними — «Кофе», первая обычная операция, и обычные доходы и расходы по категориям
+SHOTS = (("Главная", "01-dashboard.png", None), ("Мониторинг", "02-transactions.png", "Кофе"),
+         ("Долги", "03-debts.png", None))
 
 
 def sign_init_data(user_id: int, first_name: str) -> str:
@@ -58,7 +61,8 @@ def start_server() -> subprocess.Popen:
 
 
 def take_shots(url: str) -> None:
-    """Edge без окна (временный профиль), экран 390×844, масштаб 2; вкладки — кликами, как у пользователя."""
+    """Edge без окна (временный профиль), экран 390×844, масштаб 2; вкладки — кликами, как у пользователя,
+    «Мониторинг» — прокруткой до первой обычной операции."""
     from playwright.sync_api import sync_playwright  # зависимость только для разработки
 
     with sync_playwright() as playwright:
@@ -66,9 +70,13 @@ def take_shots(url: str) -> None:
         page = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
         page.on("pageerror", lambda error: print("Ошибка страницы:", error))
         page.goto(url)
-        for tab, name in SHOTS:
+        for tab, name, scroll_to in SHOTS:
             page.get_by_role("button", name=tab, exact=True).click()  # ждёт, пока уйдёт заставка
             page.wait_for_load_state("networkidle")
+            page.evaluate("window.scrollTo(0, 0)")
+            if scroll_to:  # строка операции — верхней в кадре
+                page.get_by_text(scroll_to, exact=True).evaluate(
+                    "el => el.closest('[style*=\"cursor: pointer\"]').scrollIntoView({block: 'start'})")
             # shortcut: пауза на анимации и данные, а не ожидание данных — локальному API хватает;
             # на снимке заглушки загрузки — ждать текст экрана
             page.wait_for_timeout(1500)
@@ -88,7 +96,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.shots:
             take_shots(url)
-            print("Снимки:", ", ".join(f"docs/readme/{name}" for _, name in SHOTS))
+            print("Снимки:", ", ".join(f"docs/readme/{name}" for _, name, _ in SHOTS))
         else:
             print(f"Mini App на демо-данных — открой в браузере (адрес действует сутки):\n{url}\nCtrl+C — остановить")
             server.wait()
