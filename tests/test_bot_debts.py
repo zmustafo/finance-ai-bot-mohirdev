@@ -340,13 +340,16 @@ async def test_old_currency_button_shown(bot_db, fresh_engine, scenario_sessions
     assert [data for _, data in buttons(message)][0] == "pdebt:cur:EUR"
 
 
-@pytest.mark.xfail(strict=True, reason="ждёт шага сервиса, вопрос 41")
 async def test_old_currency_repaid(bot_db, fresh_engine, scenario_sessions):
+    # возврат в старой валюте до конца: кнопка EUR есть, остаток уменьшился, «одна правда» цела
     await add_old_debt(scenario_sessions, "EUR", Decimal("100"))
 
-    await act("income", "30", "EUR", user=USER)
+    _, message, callback = await act("income", "30", "EUR", user=USER)
 
+    assert [data for _, data in buttons(message)][0] == "pdebt:cur:EUR"
+    assert "70 EUR" in said(callback)
     assert await open_debts(fresh_engine) == [("they_owe", "100.00", "30.00", "EUR", "partial")]
+    await assert_one_truth(fresh_engine)
 
 
 @pytest.mark.parametrize("side, debt, after", [
