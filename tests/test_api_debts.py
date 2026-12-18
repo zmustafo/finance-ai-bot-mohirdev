@@ -209,3 +209,48 @@ async def test_delete_debt_and_person(client, fresh_engine):
     assert await fetch(fresh_engine, "SELECT is_active FROM transactions WHERE amount = 100 AND currency = 'UZS'") \
         == [(False,)]
     await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_close_person_in_old_currency_reaches_service(client, fresh_engine):
+    """Защищает: валюта «Закрыть» — код до 3 знаков, как у возврата (договор API, раздел 1): EUR доходит до сервиса
+    (там отказ — 409, а не 422 маршрута); код длиннее — 422."""
+    await ok(await add_tx(client, "give", 100))
+    before = await database(fresh_engine)
+
+    close = lambda currency: client.post("/api/debts/persons/Сардор/close",  # noqa: E731
+                                         json={"direction": "they_owe", "currency": currency})
+
+    assert (await close("EUR")).status_code == 409
+    assert (await close("EURO")).status_code == 422
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.xfail(strict=True, reason="сервис закрывает долги только в UZS, USD, RUB — старый долг в EUR не закрыть")
+async def test_close_person_of_old_eur_debt(client, scenario_sessions, fresh_engine):
+    """Защищает: «Закрыть» старый долг в валюте не из списка (договор API, раздел «Долги»)."""
+    await add_old_debt(scenario_sessions, "EUR", Decimal("500"))
+
+    await ok(await client.post("/api/debts/persons/Сардор/close", json={"direction": "they_owe", "currency": "EUR"}))
+
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_delete_of_removed_or_foreign_operation_is_deleted_false(client, fresh_engine):
+    """Защищает: DELETE /api/transactions/{id} на «не найдено» и «уже снята» — 200 {"deleted": false} (договор
+    API, 4.4), и для операции со связями с долгом; чужой номер отвечает так же, как несуществующий."""
+    await ok(await add_tx(client, "give", 100_000))
+    returned = await ok(await add_tx(client, "receive_return", 30_000))
+    before = await database(fresh_engine)
+
+    api_main.app.dependency_overrides[get_owner_id] = lambda: USER + 1
+    assert await ok(await client.delete(f"/api/transactions/{returned['id']}")) == {"deleted": False}
+    assert await ok(await client.delete("/api/transactions/999999")) == {"deleted": False}
+    assert await database(fresh_engine) == before
+
+    api_main.app.dependency_overrides[get_owner_id] = lambda: USER
+    assert await ok(await client.delete(f"/api/transactions/{returned['id']}")) == {"deleted": True}
+    assert await ok(await client.delete(f"/api/transactions/{returned['id']}")) == {"deleted": False}
+    await assert_one_truth(fresh_engine)

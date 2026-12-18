@@ -68,7 +68,7 @@ class DebtPayBody(BaseModel):
 
 class PersonClose(BaseModel):
     direction: Direction
-    currency: Currency
+    currency: str = Field(max_length=3)  # как у возврата: и по старому долгу с кодом не из списка
 
 
 def _fmt(d) -> dict:

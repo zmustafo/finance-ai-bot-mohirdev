@@ -13,6 +13,7 @@ from api.deps import get_db, get_owner_id
 from api.routers.debts import _service
 from core.services import debts as debt_service
 from db.models import DebtLink
+from db.models.transaction import Transaction as TxModel
 from db.repositories.transaction_repo import TransactionRepository
 
 router = APIRouter()
@@ -171,8 +172,11 @@ async def delete_transaction(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    if await db.scalar(select(DebtLink.id).where(DebtLink.transaction_id == tx_id).limit(1)):
-        # операция со связями с долгами — через сервис: долги пересчитываются (F19); PUT — пока без сервиса
+    linked = select(DebtLink.id).join(TxModel, TxModel.id == DebtLink.transaction_id).where(
+        DebtLink.transaction_id == tx_id, TxModel.user_id == user_id, TxModel.is_active.is_(True)).limit(1)
+    if await db.scalar(linked):
+        # действующая операция пользователя со связями — через сервис: долги пересчитываются (F19); остальное,
+        # и чужой или снятый номер, — как раньше {"deleted": false} (договор API, 4.4); PUT — пока без сервиса
         await _service(debt_service.delete_operation, db, user_id=user_id, transaction_id=tx_id)
         return {"deleted": True}
     repo = TransactionRepository(db)
