@@ -20,7 +20,6 @@ import './debts.css'
 const DIRS: Dir[] = ['they_owe', 'i_owe']
 const CLS: Record<Dir, string> = { they_owe: 'they', i_owe: 'me' }
 const SIGN: Record<Dir, string> = { they_owe: '+', i_owe: '−' }
-const fmt = (n: number) => new Intl.NumberFormat('ru-RU').format(Math.round(n))
 
 const PlusIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -275,7 +274,7 @@ function TxRow({ tx, onEdit, onDelete }: { tx: PersonTx; onEdit: () => void; onD
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <p style={{ fontSize: 16, fontWeight: 700, color: isIncome ? 'var(--green)' : 'var(--red)', whiteSpace: 'nowrap' }}>
-          {isIncome ? '+' : '-'}{fmt(tx.amount)} {tx.currency}
+          {isIncome ? '+' : '-'}{fmtAmount(tx.amount)} {tx.currency}
         </p>
         <button onClick={onEdit} style={{
           background: 'var(--surface-2)', border: '1px solid var(--border)',
