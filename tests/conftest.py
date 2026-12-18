@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from decimal import Decimal
+from types import ModuleType
 from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import urlencode
 
@@ -39,12 +40,13 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.engine import URL, make_url  # noqa: E402
-from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
+import bot.handlers as bot_handlers  # noqa: E402
 import db.models  # noqa: E402,F401 — все модели в Base.metadata
 from api import main as api_main  # noqa: E402
-from api.deps import get_db  # noqa: E402
+from api.deps import get_db, get_owner_id  # noqa: E402
 from config.settings import settings  # noqa: E402
 from core.security import ids as IDS  # noqa: E402
 from db.base import Base  # noqa: E402
@@ -345,3 +347,35 @@ async def v090_engine(v090_db_url):
     engine = create_async_engine(v090_db_url, poolclass=NullPool)
     yield engine
     await engine.dispose()
+
+
+# --- Сценарии С1–С5 (docs/PRD.md, раздел 4): API Mini App и обработчики бота на базе fresh_engine ----------
+
+SCENARIO_USER = 700000200  # вымышленный Telegram id: его данные видят API и бот в сценариях
+
+
+@pytest.fixture
+def scenario_sessions(fresh_engine):
+    return async_sessionmaker(fresh_engine, expire_on_commit=False)
+
+
+@pytest.fixture
+async def api(scenario_sessions, make_client):
+    """Клиент API на тестовой базе от имени SCENARIO_USER: подменены только база и проверка initData."""
+    async def db():
+        async with scenario_sessions() as session:
+            yield session
+
+    api_main.app.dependency_overrides[get_db] = db
+    api_main.app.dependency_overrides[get_owner_id] = lambda: SCENARIO_USER
+    async with make_client() as client:
+        yield client
+
+
+@pytest.fixture
+def bot_db(scenario_sessions, monkeypatch):
+    """Обработчики бота читают и пишут ту же тестовую базу: подмена async_session_maker во всех модулях
+    bot/handlers, где он есть, — и в тех, что появятся. Обработчики тесты зовут напрямую, без Dispatcher."""
+    for module in vars(bot_handlers).values():
+        if isinstance(module, ModuleType) and hasattr(module, "async_session_maker"):
+            monkeypatch.setattr(module, "async_session_maker", scenario_sessions)
