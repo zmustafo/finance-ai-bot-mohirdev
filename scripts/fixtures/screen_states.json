@@ -1214,5 +1214,129 @@
     "expect": "!!document.querySelector('[role=\"dialog\"]')"
    }
   ]
+ },
+ "person_sheets": {
+  "_base": "person",
+  "GET /api/debts/persons/Тимур": {
+   "status": 200,
+   "body": {
+    "person_name": "Тимур",
+    "they_owe": {},
+    "i_owe": {},
+    "due": {
+     "they_owe": {},
+     "i_owe": {}
+    },
+    "debts": [
+     {
+      "id": 6,
+      "direction": "they_owe",
+      "person_name": "Тимур",
+      "amount": 100,
+      "paid_amount": 0,
+      "currency": "USD",
+      "due_date": null,
+      "status": "active",
+      "description": null
+     },
+     {
+      "id": 3,
+      "direction": "they_owe",
+      "person_name": "Тимур",
+      "amount": 2000000,
+      "paid_amount": 500000,
+      "currency": "UZS",
+      "due_date": "{{today+14}}T00:00:00",
+      "status": "partial",
+      "description": "на ремонт"
+     }
+    ],
+    "transactions": []
+   }
+  },
+  "_steps": [
+   {
+    "click": ".row.they:has-text(\"Тимур\") .row-main"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person [data-act=\"del-person\"]') && [...document.querySelectorAll('.debts-person .icon-btn')].every(b => (r => r.width >= 44 && r.height >= 44)(b.getBoundingClientRect()) && !!b.getAttribute('aria-label'))"
+   },
+   {
+    "shot": "timur_empty"
+   },
+   {
+    "click": ".debts-person .back"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-list[data-state=\"list\"]')"
+   },
+   {
+    "click": ".row.they:has-text(\"Азиз\") .row-main"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   },
+   {
+    "expect": "document.querySelectorAll('.debts-person .tx .icon-btn').length === 4 && [...document.querySelectorAll('.debts-person .icon-btn')].every(b => (r => r.width >= 44 && r.height >= 44)(b.getBoundingClientRect()) && !!b.getAttribute('aria-label'))"
+   },
+   {
+    "expect": "(s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .tx[data-tx=\"109\"] [data-act=\"edit-op\"]').getAttribute('aria-label')).endsWith(', +12,5 USD') && (s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .tx[data-tx=\"105\"] [data-act=\"del-op\"]').getAttribute('aria-label')).endsWith(', −200 000 UZS')"
+   },
+   {
+    "click": ".debts-person .tx[data-tx=\"109\"] [data-act=\"edit-op\"]"
+   },
+   {
+    "expect": "document.querySelector('[role=\"dialog\"]')?.getAttribute('aria-modal') === 'true' && document.getElementById('root').inert === true"
+   },
+   {
+    "expect": "document.activeElement?.id === 'f-eamount' && document.activeElement.value === '12.5'"
+   },
+   {
+    "fill": "#f-eamount",
+    "text": "0"
+   },
+   {
+    "click": ".sheet-foot .btn-main"
+   },
+   {
+    "expect": "document.querySelector('#f-eamount').getAttribute('aria-invalid') === 'true' && !!document.querySelector('#e-eamount') && document.activeElement?.id === 'f-eamount'"
+   },
+   {
+    "shot": "edit_invalid"
+   },
+   {
+    "press": "Escape"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]') && document.getElementById('root').inert === false"
+   },
+   {
+    "expect": "document.activeElement === document.querySelector('.debts-person .tx[data-tx=\"109\"] [data-act=\"edit-op\"]')"
+   },
+   {
+    "click": ".debts-person [data-act=\"open-report\"]"
+   },
+   {
+    "expect": "document.querySelector('[role=\"dialog\"]')?.getAttribute('aria-modal') === 'true' && document.getElementById('root').inert === true && !!document.querySelector('.sheet .card')"
+   },
+   {
+    "shot": "report"
+   },
+   {
+    "press": "Escape"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]') && document.getElementById('root').inert === false"
+   },
+   {
+    "expect": "document.activeElement === document.querySelector('.debts-person [data-act=\"open-report\"]')"
+   },
+   {
+    "posts": 0
+   }
+  ]
  }
 }
