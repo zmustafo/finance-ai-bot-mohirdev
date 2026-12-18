@@ -3,7 +3,7 @@ from typing import Optional
 
 from core.utils.tz import now_tashkent
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_db, get_owner_id
@@ -17,7 +17,7 @@ router = APIRouter()
 @router.get("/")
 async def dashboard(
     year: Optional[int] = None,
-    month: Optional[int] = None,
+    month: Optional[int] = Query(None, ge=1, le=12),  # вне 1–12 — 422, а не 500 при подсчёте месяца
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):

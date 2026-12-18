@@ -77,7 +77,8 @@ async def test_dashboard_without_debts_has_zero_uzs_and_empty_currencies(api):
 async def test_financial_context_debts_and_month_by_currency(api, scenario_sessions):
     """Защищает: ИИ-чат видит долги строкой на направление и валюту, без сумм, сложенных из разных валют;
     доход и расход месяца — без операций по долгам (выдачи 280 000, возвраты) и снятой операции 999,
-    по валютам отдельно: строки сравниваются целиком."""
+    по валютам отдельно; строки людей — остаток каждого открытого долга в его валюте, закрытого долга нет:
+    строки сравниваются целиком."""
     await add_debts(api)
     await ok(await api.post("/api/transactions/", json={"type": "income", "amount": 1_000_000, "category": "Зарплата"}))
     await ok(await api.post("/api/transactions/", json={"type": "expense", "amount": 300_000, "category": "Еда"}))
@@ -94,7 +95,20 @@ async def test_financial_context_debts_and_month_by_currency(api, scenario_sessi
     for line in ("Мне должны: 150,000 UZS", "Мне должны: 100 USD", "Мне должны: 3,000 RUB",
                  "Я должен: 70,000 UZS", "Я должен: 12.5 USD", "Я должен: 500 RUB",
                  "Доходы: 1,000,000 UZS", "Расходы: 300,000 UZS", "Расходы: 20 USD",
-                 "Баланс: +700,000 UZS", "Баланс: -20 USD"):
+                 "Баланс: +700,000 UZS", "Баланс: -20 USD",
+                 "Мне должны — люди:", "• Азиз: 150,000 UZS", "• Дилшод: 100 USD", "• Лола: 3,000 RUB",
+                 "Я должен — люди:", "• Бобур: 70,000 UZS", "• Камола: 12.5 USD", "• Жасур: 500 RUB"):
         assert line in lines, f"нет строки «{line}»:\n{text}"
+    assert "Сардор" not in text, text  # его долг закрыт
     for mixed in ("153,100", "70,512", "всего"):  # суммы из разных валют и прежнее «всего … UZS»
         assert mixed not in text, f"«{mixed}» в тексте:\n{text}"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("month", [0, 13, -1])
+async def test_dashboard_month_outside_1_12_is_422(api, month):
+    """Защищает: месяц вне 1–12 — 422 со списком ошибок, а не 500 при подсчёте месяца."""
+    response = await api.get("/api/dashboard/", params={"month": month})
+
+    assert response.status_code == 422, response.text
+    assert [error["loc"] for error in response.json()["detail"]] == [["query", "month"]]
