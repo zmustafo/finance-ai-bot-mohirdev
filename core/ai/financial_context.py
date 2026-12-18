@@ -2,19 +2,22 @@
 Сборщик финансового контекста пользователя для AI.
 Формирует текстовый снимок всего финансового состояния — передаётся в системный промпт.
 """
-from datetime import datetime
-
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.services.debts import debt_totals
 from core.utils.tz import now_tashkent
-from db.models.transaction import Transaction, TransactionType
 from db.repositories.budget_repo import BudgetRepository
 from db.repositories.credit_repo import CreditRepository
 from db.repositories.debt_repo import DebtRepository
 from db.repositories.deposit_repo import DepositRepository
 from db.repositories.goal_repo import GoalRepository
 from db.repositories.transaction_repo import TransactionRepository
+
+
+def _money(value, sign: bool = False) -> str:
+    """Сумма с разделителем тысяч; копейки — только если есть (12.5, а не 12 или 12.50)."""
+    text = f"{float(value):{'+' if sign else ''},.2f}"
+    return text[:-3] if text.endswith(".00") else text.rstrip("0")
 
 
 async def build_financial_context(user_id: int, session: AsyncSession) -> str:
@@ -26,38 +29,22 @@ async def build_financial_context(user_id: int, session: AsyncSession) -> str:
     tx_repo = TransactionRepository(session)
     cat_stats = await tx_repo.get_category_stats(user_id, now.year, now.month)
 
-    # Получаем краткую сводку доходов/расходов
-    month_start = datetime(now.year, now.month, 1)
-    month_end = datetime(now.year + 1, 1, 1) if now.month == 12 else datetime(now.year, now.month + 1, 1)
-
-    inc_result = await session.execute(
-        select(func.sum(Transaction.amount)).where(
-            Transaction.user_id == user_id,
-            Transaction.type == TransactionType.INCOME,
-            Transaction.date >= month_start,
-            Transaction.date < month_end,
-        )
-    )
-    exp_result = await session.execute(
-        select(func.sum(Transaction.amount)).where(
-            Transaction.user_id == user_id,
-            Transaction.type == TransactionType.EXPENSE,
-            Transaction.date >= month_start,
-            Transaction.date < month_end,
-        )
-    )
-    total_income = float(inc_result.scalar() or 0)
-    total_expense = float(exp_result.scalar() or 0)
+    # Доход и расход месяца — без операций по долгам и снятых операций, по валютам отдельно
+    summary = await tx_repo.get_monthly_summary(user_id, now.year, now.month)
+    income, expense = summary["income"], summary["expense"]
+    currencies = sorted(income.keys() | expense.keys())
 
     lines.append(f"📅 Текущий месяц ({now.strftime('%B %Y')}):")
-    lines.append(f"  Доходы: {total_income:,.0f} UZS")
-    lines.append(f"  Расходы: {total_expense:,.0f} UZS")
-    lines.append(f"  Баланс: {total_income - total_expense:+,.0f} UZS")
+    for kind, by_cur in (("Доходы", income), ("Расходы", expense)):
+        for cur in currencies:
+            lines.append(f"  {kind}: {_money(by_cur.get(cur, 0))} {cur}")
+    for cur in currencies:
+        lines.append(f"  Баланс: {_money(income.get(cur, 0) - expense.get(cur, 0), sign=True)} {cur}")
 
     if cat_stats:
         lines.append("  Расходы по категориям:")
         for s in cat_stats[:8]:
-            lines.append(f"    • {s['category']}: {s['total']:,.0f} UZS")
+            lines.append(f"    • {s['category']}: {_money(s['total'])} {s['currency']}")
 
     # ── Бюджеты ──────────────────────────────────────────────────────────
     budget_repo = BudgetRepository(session)
@@ -73,23 +60,22 @@ async def build_financial_context(user_id: int, session: AsyncSession) -> str:
             lines.append(f"  • {b.category}: {spent:,.0f}/{limit:,.0f} UZS ({status})")
 
     # ── Долги ─────────────────────────────────────────────────────────────
-    debt_repo = DebtRepository(session)
-    active_debts = await debt_repo.get_all(user_id, status="active")
-    if active_debts:
-        they_owe = [(d.person_name, float(d.amount) - float(d.paid_amount), d.currency)
-                    for d in active_debts if d.direction == "they_owe"]
-        i_owe = [(d.person_name, float(d.amount) - float(d.paid_amount), d.currency)
-                 for d in active_debts if d.direction == "i_owe"]
-        if they_owe:
-            total = sum(v for _, v, _ in they_owe)
-            lines.append(f"\n💰 Мне должны (всего {total:,.0f} UZS):")
-            for name, val, cur in they_owe[:5]:
-                lines.append(f"  • {name}: {val:,.0f} {cur}")
-        if i_owe:
-            total = sum(v for _, v, _ in i_owe)
-            lines.append(f"\n📤 Я должен (всего {total:,.0f} UZS):")
-            for name, val, cur in i_owe[:5]:
-                lines.append(f"  • {name}: {val:,.0f} {cur}")
+    # Итоги — из сервиса долгов: строка на направление и валюту, валюты не складываются
+    titles = {"they_owe": "Мне должны", "i_owe": "Я должен"}
+    totals = await debt_totals(session, user_id=user_id)
+    if any(total > 0 for total in totals.values()):
+        lines.append("\n💰 Долги (остатки открытых долгов):")
+        for direction, title in titles.items():
+            for (d, cur), total in sorted(totals.items()):
+                if d == direction and total > 0:
+                    lines.append(f"  {title}: {_money(total)} {cur}")
+    active_debts = await DebtRepository(session).get_all(user_id, status="active")
+    for direction, title in titles.items():
+        people = [d for d in active_debts if d.direction == direction]
+        if people:
+            lines.append(f"  {title} — люди:")
+            for d in people[:5]:
+                lines.append(f"    • {d.person_name}: {_money(d.amount - d.paid_amount)} {d.currency}")
 
     # ── Кредиты ───────────────────────────────────────────────────────────
     credit_repo = CreditRepository(session)

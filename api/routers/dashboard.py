@@ -4,15 +4,12 @@ from typing import Optional
 from core.utils.tz import now_tashkent
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import get_db, get_owner_id
-from db.models.transaction import Transaction as TxModel
+from core.services.debts import debt_totals
 from db.repositories.credit_repo import CreditRepository
 from db.repositories.transaction_repo import TransactionRepository
-
-AUTO_SOURCES = ("debt_given", "debt_taken", "debt_returned", "debt_paid")
 
 router = APIRouter()
 
@@ -35,21 +32,11 @@ async def dashboard(
     categories = await tx_repo.get_category_stats(user_id, y, m)
     credits = await credit_repo.get_all(user_id)
 
-    # Баланс долгов считается из транзакций (транзакционная система)
-    debt_rows = await db.execute(
-        select(TxModel.source, func.sum(TxModel.amount).label("total"))
-        .where(
-            TxModel.user_id == user_id,
-            TxModel.is_active == True,
-            TxModel.source.in_(AUTO_SOURCES),
-        )
-        .group_by(TxModel.source)
-    )
-    debt_sums: dict[str, float] = {row.source: float(row.total) for row in debt_rows}
-    total_they_owe = max(0.0,
-        debt_sums.get("debt_given", 0) - debt_sums.get("debt_returned", 0))
-    total_i_owe = max(0.0,
-        debt_sums.get("debt_taken", 0) - debt_sums.get("debt_paid", 0))
+    # Остатки открытых долгов — из сервиса долгов, по валютам отдельно (договор API, 3.2)
+    by_currency: dict[str, dict[str, float]] = {"they_owe": {}, "i_owe": {}}
+    for (direction, currency), total in (await debt_totals(db, user_id=user_id)).items():
+        if total > 0:
+            by_currency[direction][currency] = float(total)
 
     total_credit_debt = sum(c.remaining_amount for c in credits)
 
@@ -57,7 +44,9 @@ async def dashboard(
         "month": {"year": y, "month": m},
         "summary": summary,
         "top_categories": categories[:6],
-        "debts": {"they_owe_me": total_they_owe, "i_owe": total_i_owe},
+        # they_owe_me и i_owe — прежние ключи: остаток только в UZS, другие валюты — в by_currency
+        "debts": {"they_owe_me": by_currency["they_owe"].get("UZS", 0), "i_owe": by_currency["i_owe"].get("UZS", 0),
+                  "by_currency": by_currency},
         "credits": {"total_remaining": total_credit_debt, "count": len(credits)},
     }
 
