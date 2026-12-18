@@ -16,7 +16,7 @@ router = APIRouter()
 
 @router.get("/")
 async def dashboard(
-    year: Optional[int] = None,
+    year: Optional[int] = Query(None, ge=1, le=9998),  # 9998: для декабря считается год+1, а datetime знает годы до 9999
     month: Optional[int] = Query(None, ge=1, le=12),  # вне 1–12 — 422, а не 500 при подсчёте месяца
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),

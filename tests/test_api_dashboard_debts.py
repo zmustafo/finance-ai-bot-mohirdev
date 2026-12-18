@@ -112,3 +112,23 @@ async def test_dashboard_month_outside_1_12_is_422(api, month):
 
     assert response.status_code == 422, response.text
     assert [error["loc"] for error in response.json()["detail"]] == [["query", "month"]]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("year", [0, -1, 9999, 10000])
+async def test_dashboard_year_outside_1_9998_is_422(api, year):
+    """Защищает: год вне 1–9998 — 422, а не 500 при подсчёте месяца (декабрь берёт год+1) и не тихая подмена года 0 текущим."""
+    response = await api.get("/api/dashboard/", params={"year": year, "month": 12})
+
+    assert response.status_code == 422, response.text
+    assert [error["loc"] for error in response.json()["detail"]] == [["query", "year"]]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("year", "month"), [(1, 1), (9998, 12)])
+async def test_dashboard_year_edges_are_accepted(api, year, month):
+    """Защищает: крайние допустимые год и месяц дают 200 и возвращаются как есть."""
+    response = await api.get("/api/dashboard/", params={"year": year, "month": month})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["month"] == {"year": year, "month": month}
