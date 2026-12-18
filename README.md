@@ -2,7 +2,7 @@
 
 <p align="center">
   Telegram-бот для учёта личных финансов: траты, доходы и долги — текстом или голосом, на русском или узбекском.<br>
-  <sub>Версия 0.11.6 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
+  <sub>Версия 0.11.7 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
 </p>
 
 <p align="center"><a href="https://zmustafo.github.io/finance-ai-bot-mohirdev/"><b>Живая ссылка: прототип «Долгов»</b></a> · <a href="#пилот-долги">Пилот «Долги»</a> · <a href="#часть-2-для-инженеров">Для инженеров</a> · <a href="docs/PRD.md">PRD</a></p>
@@ -24,7 +24,7 @@
 - **Решения** — [docs/decisions.md](docs/decisions.md): 88 записей в формате Why / Rejected / Revisit when, новые сверху.
 - **Этапы** — [docs/STAGES.md](docs/STAGES.md): этапы 0, 1а и 1б приняты, этапы 2–4 — следующие, до сдачи ([docs/decisions.md](docs/decisions.md), 19.12).
 - **Выпуски** — [CHANGELOG.md](CHANGELOG.md) и [метки](https://github.com/zmustafo/finance-ai-bot-mohirdev/tags) `vX.Y.Z` с аннотацией, по одной на выпуск.
-- **Журнал работы с ИИ** — [ai-log/raw/](ai-log/raw/): точные промпты, их пишет хук; [ai-log/sessions/](ai-log/sessions/): оценки агента по рубрике, 29 промптов — оценён готовый промпт, который сессия-помощник довела по рубрике до отправки, а не первое слово разработчика ([«Как готовились промпты»](#как-готовились-промпты)); оценки по критериям — [PROGRESS.md](ai-log/PROGRESS.md); [LEARNING.md](ai-log/LEARNING.md): решения, объяснённые разработчику; [COSTS.md](ai-log/COSTS.md): время и расходы.
+- **Журнал работы с ИИ** — [ai-log/raw/](ai-log/raw/): точные промпты, их пишет хук; [ai-log/sessions/](ai-log/sessions/): оценки агента по рубрике, 30 промптов — оценён готовый промпт, который сессия-помощник довела по рубрике до отправки, а не первое слово разработчика ([«Как готовились промпты»](#как-готовились-промпты)); оценки по критериям — [PROGRESS.md](ai-log/PROGRESS.md); [LEARNING.md](ai-log/LEARNING.md): решения, объяснённые разработчику; [COSTS.md](ai-log/COSTS.md): время и расходы.
 - **Ошибки и правила** — [docs/lessons.md](docs/lessons.md): что исправили и правило, чтобы не повторить.
 - **Дизайн** — [docs/design/](docs/design/README.md): прототип экрана «Долги», его описание и десять снимков.
 
@@ -301,7 +301,7 @@ py -3.12 -m venv .venv
 - Два независимых проверяющих — тоже сессии Claude — оценивают черновик по рубрике раздела 3 [AGENTS.md](AGENTS.md); промпт уходит, когда по всем четырём критериям 5.
 - Агент, который работает в репо, ставит промпту свою оценку в конце ответа; спорное идёт разработчику вопросом.
 - [ai-log/raw/](ai-log/raw/) — точная запись каждого промпта, её пишет хук; [ai-log/sessions/](ai-log/sessions/) — оценки агента по той же рубрике.
-- Из 29 промптов в [ai-log/sessions/](ai-log/sessions/) у 22 агент оценил хотя бы один критерий ниже 5; промпты считаны по строкам `**Score:**`, как в `scripts/prompt_stats.py`; оценки по критериям — [ai-log/PROGRESS.md](ai-log/PROGRESS.md).
+- Из 30 промптов в [ai-log/sessions/](ai-log/sessions/) у 23 агент оценил хотя бы один критерий ниже 5; промпты считаны по строкам `**Score:**`, как в `scripts/prompt_stats.py`; оценки по критериям — [ai-log/PROGRESS.md](ai-log/PROGRESS.md).
 - Журнал ведётся с 17.12.2026: первая запись в [ai-log/raw/](ai-log/raw/) — 17.12, 00:12; в `git log` файл с ней — с 17.12 (`e9816e5`).
 
 ## Документы
