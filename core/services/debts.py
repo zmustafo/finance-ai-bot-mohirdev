@@ -41,6 +41,14 @@ class DebtServiceError(ValueError):
     """Отказ сервиса: неверный ввод, запись не найдена или действие нарушило бы правило. В базе ничего не изменилось."""
 
 
+class NotFoundError(DebtServiceError):
+    """Долг или операция пользователя не найдены, или операция уже снята (в API — 404)."""
+
+
+class NotLinkedError(DebtServiceError):
+    """Операция не связана с долгом: её правит маршрут без сервиса, как раньше."""
+
+
 def _amount(value) -> Decimal:
     """Сумма — Decimal, int или строка: больше 0, до 13 цифр до точки и до двух после."""
     if isinstance(value, bool) or not isinstance(value, (Decimal, int, str)):
@@ -153,11 +161,13 @@ async def _refresh(session: AsyncSession, debts) -> None:
         debt.status = _status(debt.amount, repaid[debt.id])
 
 
-def _operation(role: DebtLinkRole, *, user_id: int, direction: str, person_name: str,
-               amount: Decimal, currency: str, description: Optional[str]) -> Transaction:
+def _operation(role: DebtLinkRole, *, user_id: int, direction: str, person_name: str, amount: Decimal,
+               currency: str, description: Optional[str], date: Optional[datetime] = None) -> Transaction:
+    """Операция выдачи или возврата; дата — данная (задним числом) или сейчас по Ташкенту."""
     tx_type, source, category = _OPERATIONS[(role, direction)]
     return Transaction(user_id=user_id, type=tx_type, amount=amount, currency=currency, category=category,
-                       description=description, source=source, person_name=person_name, date=now_tashkent())
+                       description=description, source=source, person_name=person_name,
+                       date=date if date is not None else now_tashkent())
 
 
 def _allocate(debts: list[Debt], repaid: dict[int, Decimal], amount: Decimal,
@@ -187,9 +197,10 @@ async def _write_repayment(session: AsyncSession, operation: Transaction, parts,
 
 
 async def issue_debt(session: AsyncSession, *, user_id: int, direction: str, person_name: str, amount,
-                     currency: str, due_date: Optional[datetime] = None,
-                     description: Optional[str] = None) -> Debt:
-    """Дать (they_owe) или взять (i_owe) в долг: новый документ долга, операция и связь issue на всю сумму."""
+                     currency: str, due_date: Optional[datetime] = None, description: Optional[str] = None,
+                     date: Optional[datetime] = None) -> Debt:
+    """Дать (they_owe) или взять (i_owe) в долг: новый документ долга, операция и связь issue на всю сумму.
+    date — дата операции (запись задним числом); без неё — сейчас по Ташкенту."""
     amount = _checked_amount(direction, person_name, amount, currency)
     async with _one_transaction(session):
         debt = Debt(user_id=user_id, direction=direction, person_name=person_name, amount=amount,
@@ -198,7 +209,7 @@ async def issue_debt(session: AsyncSession, *, user_id: int, direction: str, per
         session.add(debt)
         await session.flush()
         operation = _operation(DebtLinkRole.ISSUE, user_id=user_id, direction=direction, person_name=person_name,
-                               amount=amount, currency=currency, description=description)
+                               amount=amount, currency=currency, description=description, date=date)
         session.add(operation)
         await session.flush()
         session.add(DebtLink(debt_id=debt.id, transaction_id=operation.id, role=DebtLinkRole.ISSUE.value,
@@ -207,13 +218,14 @@ async def issue_debt(session: AsyncSession, *, user_id: int, direction: str, per
 
 
 async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, person_name: str, amount,
-                      currency: str, description: Optional[str] = None) -> Transaction:
+                      currency: str, description: Optional[str] = None,
+                      date: Optional[datetime] = None) -> Transaction:
     """Возврат части: одна операция, разложенная по открытым долгам человека в этой валюте и направлении.
 
     Сначала самые старые по дате записи, при равной дате — по номеру (F13; ДОПУЩЕНИЕ, вопрос 24), каждому
     долгу не больше остатка. Больше общего остатка — отказ (ДОПУЩЕНИЕ, вопрос 28). Человек — точное
     person_name, как в DebtRepository.get_by_person. Валюта — из списка или код открытого старого долга человека
-    в этом направлении (вопрос 41).
+    в этом направлении (вопрос 41). date — дата операции, как у выдачи.
     """
     amount = _checked_amount(direction, person_name, amount, currency, any_code=True)
     async with _one_transaction(session):
@@ -221,7 +233,7 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
         parts = _allocate(debts, await _checked_repaid(session, debts), amount, currency)
         operation = await _write_repayment(session, _operation(
             DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction, person_name=person_name, amount=amount,
-            currency=currency, description=description), parts)
+            currency=currency, description=description, date=date), parts)
     return operation
 
 
@@ -231,7 +243,7 @@ async def close_debt(session: AsyncSession, *, user_id: int, debt_id: int,
     async with _one_transaction(session):
         debts = await _locked_debts(session, Debt.id == debt_id, Debt.user_id == user_id, Debt.is_active.is_(True))
         if not debts:
-            raise DebtServiceError("Долг не найден")
+            raise NotFoundError("Долг не найден")
         operation = await _close(session, debts, description)
     return operation
 
@@ -267,13 +279,13 @@ async def _locked_operation(session: AsyncSession, user_id: int,
         select(Transaction).where(Transaction.id == transaction_id, Transaction.user_id == user_id)
         .with_for_update().execution_options(populate_existing=True))
     if operation is None:
-        raise DebtServiceError("Операция не найдена")
+        raise NotFoundError("Операция не найдена")
     if not operation.is_active:
-        raise DebtServiceError("Операция уже снята")
+        raise NotFoundError("Операция уже снята")
     links = list((await session.scalars(
         select(DebtLink).where(DebtLink.transaction_id == operation.id).order_by(DebtLink.id))).all())
     if not links:
-        raise DebtServiceError("Операция не связана с долгом — её правят без сервиса")
+        raise NotLinkedError("Операция не связана с долгом — её правят без сервиса")
     return operation, links
 
 
@@ -373,7 +385,7 @@ async def delete_debt(session: AsyncSession, *, user_id: int, debt_id: int) -> D
             .with_for_update(of=Transaction).execution_options(populate_existing=True))).first()
         debts = await _locked_debts(session, Debt.id == debt_id, Debt.user_id == user_id, Debt.is_active.is_(True))
         if not debts:
-            raise DebtServiceError("Долг не найден")
+            raise NotFoundError("Долг не найден")
         await _hide(session, debts[0], issue)
     return debts[0]
 

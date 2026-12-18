@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.routers.debts import _ACTION_MAP
 from core.services import debts as service
+from core.utils.tz import now_tashkent
 from db.models import Debt, DebtLink, Transaction
 from db.repositories.debt_repo import DebtRepository
 
@@ -1368,3 +1369,92 @@ async def test_simultaneous_actions_do_not_wait_for_each_other_in_a_circle(sessi
         no_deadlock(await asyncio.gather(*(action() for action in actions), return_exceptions=True))
 
     await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_issue_and_repayment_write_given_operation_date(sessions, fresh_engine):
+    """Защищает: выдача и возврат с датой операции пишут её в transactions.date — запись задним числом, как date
+    в POST /api/debts/add_tx; без даты — текущее время Ташкента, как раньше."""
+    debt = await issue(sessions, date=datetime(2026, 12, 1, 9, 30))
+    repayment = await repay(sessions, date=datetime(2026, 12, 5, 18, 0))
+    start = now_tashkent()
+    plain = await repay(sessions)
+    end = now_tashkent()
+
+    dates = dict(await fetch(fresh_engine, "SELECT id, date FROM transactions"))
+    assert dates[await issue_operation(fresh_engine, debt)] == datetime(2026, 12, 1, 9, 30)
+    assert dates[repayment.id] == datetime(2026, 12, 5, 18, 0)
+    assert start <= dates[plain.id] <= end
+    await assert_one_truth(fresh_engine)
+
+
+async def refusal_records(sessions, engine) -> dict:
+    """Записи для каждого отказа сервиса: долг Сардора с возвратом, снятый возврат, операция без связи, старый долг
+    Ольги до переноса и возврат Азиза, связанный и с долгом Бекзода."""
+    debt = await issue(sessions)
+    repayment = await repay(sessions)
+    cancelled = await repay(sessions, amount=Decimal("10000"))
+    await cancel(sessions, cancelled.id)
+    unlinked = await add_expense(sessions)
+    async with sessions() as session:  # погашено 60 000, связей нет — как до переноса (этап 1б)
+        session.add(Debt(user_id=USER, direction="they_owe", person_name="Ольга", amount=Decimal("100000"),
+                         paid_amount=Decimal("60000"), currency="UZS", status="partial"))
+        await session.commit()
+    await issue(sessions, person_name="Азиз")
+    other = await issue(sessions, person_name="Бекзод")
+    mixed = await repay(sessions, person_name="Азиз")
+    async with engine.begin() as conn:  # связь возврата Азиза с долгом Бекзода — вручную, мимо сервиса
+        await conn.execute(text(f"INSERT INTO debt_links (debt_id, transaction_id, role, amount, created_at) "
+                                f"VALUES ({other.id}, {mixed.id}, 'repayment', 5000, now())"))
+    return {"debt": debt.id, "issue": await issue_operation(engine, debt), "repayment": repayment.id,
+            "cancelled": cancelled.id, "unlinked": unlinked.id, "mixed": mixed.id}
+
+
+REFUSALS = {  # отказ → класс, начало текста и действие; классы — по имени: их нет в сервисе до шага
+    "долг не найден — закрыть": ("NotFoundError", "Долг не найден", lambda s, r: close_debt(s, 10 ** 6)),
+    "долг не найден — удалить": ("NotFoundError", "Долг не найден", lambda s, r: delete_debt(s, 10 ** 6)),
+    "операция не найдена": ("NotFoundError", "Операция не найдена", lambda s, r: cancel(s, 10 ** 6)),
+    "операция уже снята": ("NotFoundError", "Операция уже снята",
+                           lambda s, r: edit(s, r["cancelled"], description="наличными")),
+    "операция не связана с долгом": ("NotLinkedError", "Операция не связана с долгом",
+                                     lambda s, r: delete(s, r["unlinked"])),
+    "сумма float": ("DebtServiceError", "Сумма — число Decimal", lambda s, r: issue(s, amount=1.5)),
+    "сумма не число": ("DebtServiceError", "Сумма — число$", lambda s, r: issue(s, amount="сто")),
+    "сумма 0": ("DebtServiceError", "Сумма — больше 0", lambda s, r: issue(s, amount=Decimal("0"))),
+    "валюта выдачи не из списка": ("DebtServiceError", "Валюта — одна из", lambda s, r: issue(s, currency="EUR")),
+    "валюта без открытого долга в ней": ("DebtServiceError", "Валюта — одна из",
+                                         lambda s, r: repay(s, currency="EUR")),
+    "направление": ("DebtServiceError", "Направление", lambda s, r: issue(s, direction="they_owes")),
+    "имя": ("DebtServiceError", "Имя человека", lambda s, r: issue(s, person_name="")),
+    "долг до переноса": ("DebtServiceError", "Долг записан до переноса",
+                         lambda s, r: repay(s, person_name="Ольга", amount=Decimal("10000"))),
+    "возврат больше остатка": ("DebtServiceError", "Возврат больше остатка",
+                               lambda s, r: repay(s, amount=Decimal("1000000"))),
+    "закрывать нечего": ("DebtServiceError", "Закрывать нечего", lambda s, r: close_person(s, currency="USD")),
+    "отменить выдачу": ("DebtServiceError", "Отменить можно только возврат", lambda s, r: cancel(s, r["issue"])),
+    "поле не правится": ("DebtServiceError", "Эти поля операции не правятся",
+                         lambda s, r: edit(s, r["repayment"], person_name="Камола")),
+    "тип или валюта": ("DebtServiceError", "Тип и валюту", lambda s, r: edit(s, r["repayment"], currency="USD")),
+    "выдача меньше погашенного": ("DebtServiceError", "Сумма выдачи меньше погашенного",
+                                  lambda s, r: edit(s, r["issue"], amount=Decimal("1000"))),
+    "связи к долгам разных людей": ("DebtServiceError", "Связи операции ведут к долгам разных людей",
+                                    lambda s, r: edit(s, r["mixed"], amount=Decimal("15000"))),
+    "по долгу погашено": ("DebtServiceError", "По долгу уже погашено", lambda s, r: delete_debt(s, r["debt"])),
+    "человека не удалить": ("DebtServiceError", "Человека не удалить", lambda s, r: delete_person(s, "Сардор")),
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind, text, act", REFUSALS.values(), ids=REFUSALS.keys())
+async def test_refusal_type_tells_not_found_and_not_linked_apart(sessions, fresh_engine, kind, text, act):
+    """Защищает различимые отказы для маршрутов этапа 2 — по типу, а не по тексту: долг или операция не найдены,
+    операция уже снята — NotFoundError (в API — 404); операция не связана с долгом — NotLinkedError (её правит
+    маршрут без сервиса); каждый другой отказ — сам DebtServiceError. Тексты прежние, в базе ничего не меняется."""
+    records = await refusal_records(sessions, fresh_engine)
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match=f"^{text}") as refused:
+        await act(sessions, records)
+
+    assert type(refused.value) is getattr(service, kind)
+    assert await database(fresh_engine) == before
