@@ -263,7 +263,7 @@ python -m scripts.demo_app --shots
 
 Тесты на pytest — в `tests/`: бот, API и Mini App проверяются на вымышленных данных, платные API подменены, ключи не нужны. Тесты базы, таблицы `debt_links` и сервиса долгов идут на PostgreSQL 16 этого компьютера: сервер `127.0.0.1:5432`, пользователь `postgres`, база `finance_test` — адрес задаёт `tests/conftest.py`, а не `.env`. Пользователь `postgres` и его пароль в `PGPASSWORD` — как в [«Демо-данных»](#демо-данные), там разобраны apt и Homebrew. Свои базы `finance_test_*` тесты создают и удаляют сами, другой хост или имя базы фикстуры не принимают. Каждый тест в docstring говорит, что он защищает. Тесты хуков журнала — в `scripts/`.
 
-`requirements-dev.txt` ставит pytest и пакеты приложения. Linux и Mac — bash; строки не запускались; в Ubuntu `python3.12 -m venv` требует пакета `python3.12-venv` (сверено с документацией и архивом пакетов Ubuntu):
+`requirements-dev.txt` ставит pytest, playwright и пакеты приложения. Linux и Mac — bash; строки не запускались; в Ubuntu `python3.12 -m venv` требует пакета `python3.12-venv` (сверено с документацией и архивом пакетов Ubuntu):
 
 ```bash
 python3.12 -m venv .venv
@@ -283,6 +283,8 @@ py -3.12 -m venv .venv
 ```
 
 Без PostgreSQL тесты базы и сервиса падают с ошибкой подключения, остальные проходят.
+
+Браузерный автотест Mini App — `tests/e2e/`, задел этапа 4: Playwright запускает Microsoft Edge этого компьютера без окна, экран 390×844. У теста своя база `finance_test_e2e` и свой сервер API на свободном порту — порт 8000 он не занимает. Скрипт Telegram подменён заглушкой с initData, подписанным тестовым токеном; другие внешние запросы страницы отменяются. Ему нужны PostgreSQL, как тестам базы, Edge и собранный Mini App (`cd mini_app`, `npm ci`, `npm run build`); без сборки или без пакета `playwright` тест пропускается с причиной. Только он — `.venv\Scripts\python -m pytest tests/e2e`. Шаги и ошибки сценариев считает `tests/scenario_steps.py` по определениям [PRD](docs/PRD.md), раздел 2.
 
 Последний прогон — 19.12.2026, в PowerShell 5.1 на Windows 11, Python 3.11: `pytest` — 261 passed, 4 xfailed (сценарии С2–С5 ещё красные, помечены с причиной — `docs/metric-before.md`), `unittest` — 58 tests OK.
 
