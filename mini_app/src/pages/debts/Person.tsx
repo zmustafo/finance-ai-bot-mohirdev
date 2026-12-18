@@ -1,21 +1,23 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { haptic } from '../../utils/haptic'
 import { ListSkeleton } from '../../components/Skeleton'
 import DueBadge from '../../components/DueBadge'
 import Sheet from '../../components/Sheet'
-import { getPersonDetail, deleteTransaction, updateTransaction, deletePerson, generateDebtReport, closePersonDebts } from '../../api/client'
+import { getPersonDetail, deleteTransaction, deletePerson, generateDebtReport, closePersonDebts } from '../../api/client'
 import { useAppContext } from '../../App'
 import { translations } from '../../i18n'
 import type { PersonDetailData, PersonTx } from '../../types'
 import AddDebtSheet from './AddDebtSheet'
 import type { Dir } from './AddDebtSheet'
 import PartialSheet from './PartialSheet'
+import EditTxSheet from './EditTxSheet'
 import { fmtAmount, sortCurrencies } from './format'
 import './debts.css'
 
 /* Карточка человека по прототипу docs/design/dolgi-prototype.html (personView, bal, tx, editBody, reportBody).
    Остатки и сроки — из ответа GET /api/debts/persons/{имя} (договор API, 3.3) как пришли: экран их не считает.
-   Удаление человека, правка и удаление операции, отчёт — прежние запросы; листы — на общем components/Sheet. */
+   Удаление человека, правка и удаление операции, отчёт — прежние запросы; листы — на общем components/Sheet.
+   Вопрос перед удалением — прежний confirm(); отказ сервера — внизу карточки (договор API, раздел 2, 4.6–4.7). */
 
 const DIRS: Dir[] = ['they_owe', 'i_owe']
 const CLS: Record<Dir, string> = { they_owe: 'they', i_owe: 'me' }
@@ -39,6 +41,8 @@ const EditIcon = () => (
 )
 
 type Closed = { id: number; amount: number; currency: string }
+type Msg = { text: string; detail?: string }
+type ApiError = { response?: { status?: number; data?: { detail?: unknown } } }
 
 export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: {
   personName: string
@@ -59,6 +63,10 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
   const [reportOpen, setReportOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [closeErr, setCloseErr] = useState<{ key: string; text: string; detail?: string } | null>(null)
+  const [delMsg, setDelMsg] = useState<Msg | null>(null)  // итог удаления операции или человека — внизу карточки
+  const delMsgRef = useRef<HTMLDivElement>(null)
+  // сообщение внизу длинной истории ниже края экрана — показываем его
+  useEffect(() => { if (delMsg) delMsgRef.current?.scrollIntoView({ block: 'nearest' }) }, [delMsg])
   const ts = translations[lang].debtsSheet
   const tReports = translations[lang].reports
 
@@ -79,13 +87,23 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
       .map(cur => ({ dir, cur, rest: sums[cur], due: data?.due?.[dir]?.[cur] ?? null }))
   }) : []
 
+  // 409 (и 400, пока сервер не перешёл на 409) — строка словаря и detail как есть; карточка не меняется
+  const refusal = (ex: unknown): Msg => {
+    const r = (ex as ApiError)?.response
+    const detail = r?.data?.detail
+    return r ? { text: tp.delRefused, detail: typeof detail === 'string' ? detail : undefined } : { text: t.errConn }
+  }
+
   const handleDeletePerson = async () => {
     if (!confirm(t.confirmDelete)) return
-    setDeletingPerson(true)
+    setDeletingPerson(true); setDelMsg(null)
     try {
       await deletePerson(personName)
       onBack()
-    } catch { /* ignore */ } finally { setDeletingPerson(false) }
+    } catch (ex: unknown) {
+      haptic.error()
+      setDelMsg(refusal(ex))
+    } finally { setDeletingPerson(false) }
   }
 
   // без вопроса «вы уверены?» (ответ владельца, docs/design/README.md); сумму считает сервер, число — из ответа
@@ -112,10 +130,16 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
 
   const handleDeleteTx = async (id: number) => {
     if (!confirm(t.confirmDelete)) return
+    setDelMsg(null)
     try {
-      await deleteTransaction(id)
-      load()
-    } catch { /* ignore */ }
+      const res = await deleteTransaction(id)
+      if (!res?.deleted) setDelMsg({ text: tp.undoGone })  // deleted:false — как 404 (договор API, раздел 2)
+      load(true)
+    } catch (ex: unknown) {
+      haptic.error()
+      if ((ex as ApiError)?.response?.status === 404) { setDelMsg({ text: tp.undoGone }); load(true) }
+      else setDelMsg(refusal(ex))
+    }
   }
 
   return (
@@ -192,20 +216,23 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
       {loading ? (
         <ListSkeleton rows={3} />
       ) : (
-        <div style={{ padding: '0 16px' }}>
-          {/* ── История транзакций ── */}
-          {data && data.transactions.length > 0 ? (
-            <div style={{ marginBottom: 24 }}>
-              <SectionLabel label={t.history} />
+        data && (
+          <section className="sec">
+            <h2>{t.history}</h2>
+            {data.transactions.length > 0 ? (
               <ul className="txs">
                 {data.transactions.map(tx => (
                   <TxRow key={tx.id} tx={tx} onEdit={() => setEditTx(tx)} onDelete={() => handleDeleteTx(tx.id)} />
                 ))}
               </ul>
-            </div>
-          ) : data ? (
-            <Empty icon="📋" text={t.historyEmpty} />
-          ) : null}
+            ) : <p className="note">{t.historyEmpty}</p>}
+          </section>
+        )
+      )}
+      {delMsg && (
+        <div ref={delMsgRef} className="bal-err del-msg" role="alert">
+          <p className="err">{delMsg.text}</p>
+          {delMsg.detail && <p className="err">{delMsg.detail}</p>}
         </div>
       )}
     </div>
@@ -252,77 +279,6 @@ function TxRow({ tx, onEdit, onDelete }: { tx: PersonTx; onEdit: () => void; onD
   )
 }
 
-/* ─── Лист правки операции — по прототипу (editBody); запрос прежний: updateTransaction ─── */
-function EditTxSheet({ tx, onClose, onSuccess }: { tx: PersonTx; onClose: () => void; onSuccess: () => void }) {
-  const { lang } = useAppContext()
-  const t = translations[lang].debts
-  const tp = translations[lang].debtsPerson
-  const ts = translations[lang].debtsSheet
-  const [amount, setAmount] = useState(String(tx.amount))
-  const [desc, setDesc] = useState(tx.description ?? '')
-  const [date, setDate] = useState(tx.date.slice(0, 10))
-  const [saving, setSaving] = useState(false)
-  const [amountErr, setAmountErr] = useState(false)
-  const [error, setError] = useState('')
-
-  const submit = async () => {
-    const val = Number(amount)
-    if (!val || val <= 0) { setAmountErr(true); setError(''); document.getElementById('f-eamount')?.focus(); return }
-    setSaving(true); setAmountErr(false); setError('')
-    try {
-      await updateTransaction(tx.id, {
-        amount: val,
-        description: desc.trim() || null,
-        date: date || undefined,
-      })
-      haptic.success(); onSuccess()
-    } catch (e: unknown) {
-      haptic.error()
-      const err = e as { message?: string; response?: { data?: { detail?: unknown } } }
-      const detail = err?.response?.data?.detail
-      const msg = Array.isArray(detail)
-        ? detail.map((d: { msg?: string }) => d.msg ?? JSON.stringify(d)).join('; ')
-        : (typeof detail === 'string' ? detail : null)
-      setError(msg || err?.message || t.errConn)
-      setSaving(false)
-    }
-  }
-
-  const footer = (
-    <>
-      {error && <div className="foot-err" role="alert"><p className="err">{error}</p></div>}
-      <button type="button" className="btn-main" onClick={submit} disabled={saving}>
-        {saving ? t.saving : `✓ ${t.save}`}
-      </button>
-    </>
-  )
-
-  return (
-    // пока запись идёт, лист не закрывается, как «Новый долг» и «Частично»
-    <Sheet title={t.editTxTitle} closeLabel={ts.closeSheet} onClose={saving ? () => {} : onClose}
-      footer={footer} initialFocus="f-eamount">
-      <div className="field">
-        <label htmlFor="f-eamount">{t.amountPlaceholder}</label>
-        <div className="with-cur">
-          <input id="f-eamount" className="inp big" type="number" inputMode="decimal" min="0" step="any" value={amount}
-            {...(amountErr ? { 'aria-invalid': true, 'aria-describedby': 'e-eamount' } : {})}
-            onChange={e => { setAmount(e.target.value); setAmountErr(false) }} />
-          <span className="cur-tag">{tx.currency}</span>
-        </div>
-        {amountErr && <p id="e-eamount" className="err" role="alert">{t.errAmount}</p>}
-      </div>
-      <div className="field">
-        <label htmlFor="f-edesc">{t.descOptional}</label>
-        <input id="f-edesc" className="inp" autoComplete="off" value={desc} onChange={e => setDesc(e.target.value)} />
-      </div>
-      <div className="field">
-        <label htmlFor="f-edate">{tp.opDate}</label>
-        <input id="f-edate" className="inp" type="date" value={date} onChange={e => setDate(e.target.value)} />
-      </div>
-    </Sheet>
-  )
-}
-
 /* ─── Лист отчёта — по прототипу (reportBody, okmsg); запрос прежний: generateDebtReport ─── */
 const REPORT_DONE_CLOSE_MS = 2000
 
@@ -365,24 +321,5 @@ function ReportSheet({ personName, txCount, onClose }: { personName: string; txC
         <p className="meta">{tTx.txCount(txCount)}</p>
       </div>
     </Sheet>
-  )
-}
-
-/* ─── Вспомогательные компоненты (прежние, из pages/Debts.tsx) ─── */
-
-function SectionLabel({ label }: { label: string }) {
-  return (
-    <p style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600 }}>
-      {label}
-    </p>
-  )
-}
-
-function Empty({ icon, text }: { icon: string; text: string }) {
-  return (
-    <div style={{ textAlign: 'center', paddingTop: 80, color: 'var(--text-3)' }}>
-      <div style={{ fontSize: 52, marginBottom: 12 }}>{icon}</div>
-      <p style={{ fontSize: 16, fontWeight: 500 }}>{text}</p>
-    </div>
   )
 }

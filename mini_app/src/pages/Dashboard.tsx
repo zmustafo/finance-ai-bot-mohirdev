@@ -17,6 +17,7 @@ import Currency from './Currency'
 import { getLeaderboard } from '../api/client'
 import { useCountUp, getFinLevel } from '../utils/finance'
 import { DashboardSkeleton } from '../components/Skeleton'
+import { fmtAmount, sortCurrencies } from './debts/format'
 
 const fmt = (n: number) => new Intl.NumberFormat('ru-RU').format(Math.round(n))
 
@@ -703,8 +704,14 @@ export default function Dashboard() {
             </motion.div>
           )}
 
-          {/* ── Долги ── */}
-          {(data.debts.they_owe_me > 0 || data.debts.i_owe > 0) && (
+          {/* ── Долги ── по строке на валюту из by_currency (договор API, 3.2); старый сервер поля не отдаёт — прежний вид */}
+          {(() => {
+            const bc = data.debts.by_currency
+            const lines = (sums: Record<string, number>, sign: string) =>
+              sortCurrencies(Object.keys(sums).filter(c => sums[c] > 0)).map(c => `${sign}${fmtAmount(sums[c])} ${c}`)
+            const they = bc ? lines(bc.they_owe, '+') : data.debts.they_owe_me > 0 ? [`+${fmt(data.debts.they_owe_me)}`] : []
+            const me = bc ? lines(bc.i_owe, '−') : data.debts.i_owe > 0 ? [`-${fmt(data.debts.i_owe)}`] : []
+            return (they.length > 0 || me.length > 0) && (
             <motion.div
               initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2, duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] as [number,number,number,number] }}
@@ -712,21 +719,22 @@ export default function Dashboard() {
             >
               <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>{t.dashboard.debts}</p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                {data.debts.they_owe_me > 0 && (
-                  <div style={{ background: 'var(--green-bg)', border: '1px solid rgba(0,212,170,0.2)', borderRadius: 14, padding: 12 }}>
+                {they.length > 0 && (
+                  <div data-debts="they_owe" style={{ background: 'var(--green-bg)', border: '1px solid rgba(0,212,170,0.2)', borderRadius: 14, padding: 12 }}>
                     <p style={{ fontSize: 11, color: 'rgba(0,212,170,0.7)', marginBottom: 6 }}>{t.dashboard.theyOweMe}</p>
-                    <p style={{ fontSize: 18, fontWeight: 700, color: 'var(--green)' }}>+{fmt(data.debts.they_owe_me)}</p>
+                    {they.map(s => <p key={s} style={{ fontSize: 18, fontWeight: 700, color: 'var(--green)' }}>{s}</p>)}
                   </div>
                 )}
-                {data.debts.i_owe > 0 && (
-                  <div style={{ background: 'var(--red-bg)', border: '1px solid rgba(255,71,87,0.2)', borderRadius: 14, padding: 12 }}>
+                {me.length > 0 && (
+                  <div data-debts="i_owe" style={{ background: 'var(--red-bg)', border: '1px solid rgba(255,71,87,0.2)', borderRadius: 14, padding: 12 }}>
                     <p style={{ fontSize: 11, color: 'rgba(255,71,87,0.7)', marginBottom: 6 }}>{t.dashboard.iOwe}</p>
-                    <p style={{ fontSize: 18, fontWeight: 700, color: 'var(--red)' }}>-{fmt(data.debts.i_owe)}</p>
+                    {me.map(s => <p key={s} style={{ fontSize: 18, fontWeight: 700, color: 'var(--red)' }}>{s}</p>)}
                   </div>
                 )}
               </div>
             </motion.div>
-          )}
+            )
+          })()}
 
           {/* ── Кредиты ── */}
           {data.credits.count > 0 && (

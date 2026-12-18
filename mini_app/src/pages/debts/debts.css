@@ -24,8 +24,8 @@
 .debts-list .tot-amt + .tot-amt { margin-top: 2px; }
 .debts-list .tot-none { font-size: 15px; font-weight: 600; }
 
-.debts-list .sec { margin: 0 16px 18px; }
-.debts-list .sec h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; margin: 0 4px 8px; }
+:is(.debts-list, .debts-person) .sec { margin: 0 16px 18px; }
+:is(.debts-list, .debts-person) .sec h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; margin: 0 4px 8px; }
 .debts-list .rows { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .debts-list .row { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .debts-list .row::before { content: ''; width: 4px; flex: none; background: var(--border-2); }
@@ -106,6 +106,9 @@
 .debts-person .tx-label { font-size: 14px; font-weight: 700; }
 .debts-person .tx-amt { font-size: 14px; font-weight: 800; white-space: nowrap; }
 .debts-person .tx-meta { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.debts-person .note { font-size: 14px; color: var(--text-2); padding: 8px 4px; }
+/* итог удаления операции или человека — внизу карточки, как отказ «Закрыть» (.bal-err) */
+.debts-person .del-msg { margin: 0 20px 18px; scroll-margin-bottom: 80px; /* над нижним меню */ }
 
 /* Листы карточки человека (PartialSheet.tsx, Person.tsx) — лист вынесен в body, поэтому под .sheet-layer, как components/sheet.css */
 .sheet-layer .sub-head { font-size: 15px; color: var(--text-2); margin-bottom: 12px; }
