@@ -5,6 +5,7 @@ AI-парсер текстовых сообщений.
 """
 import json
 import re
+from decimal import Decimal
 from html import escape
 from typing import Any
 
@@ -252,12 +253,19 @@ async def parse_text(text: str) -> dict:
     return _validate_parsed(parsed)
 
 
+def format_amount(amount, currency) -> str:
+    """Сумма с валютой без округления (HTML): целая — «300,000 UZS», дробная — «12.50 USD»."""
+    value = Decimal(str(amount))
+    digits = 0 if value == value.to_integral_value() else max(2, -value.normalize().as_tuple().exponent)
+    return f"{value:,.{digits}f} {escape(str(currency))}"
+
+
 def format_confirmation_text(parsed: dict) -> str:
     """Карточка подтверждения (HTML): значения из текста пользователя экранированы."""
     op_type = parsed.get("type")
     amount = parsed.get("amount", 0)
     currency = parsed.get("currency", "UZS")
-    amount_str = f"{amount:,.0f} {escape(str(currency))}"
+    amount_str = format_amount(amount, currency)
 
     if op_type == "expense":
         category = parsed.get("category", "Прочее")

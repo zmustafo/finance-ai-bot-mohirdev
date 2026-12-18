@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from html import escape
 
 from core.utils.tz import now_tashkent
@@ -10,6 +11,8 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.keyboards.confirm import person_action_keyboard, person_list_keyboard
 from bot.states.debt import PersonDebt
+from core.ai.parser import format_amount
+from core.services.debts import DebtServiceError, issue_debt
 from db.base import async_session_maker
 from db.models.debt import DebtDirection
 from db.repositories.debt_repo import DebtRepository
@@ -20,10 +23,7 @@ router = Router()
 
 async def save_debt_from_parsed(callback: CallbackQuery, parsed: dict):
     """Сохраняет долг из распознанных AI-данных."""
-    user_id = callback.from_user.id
-    op_type = parsed.get("type")
-
-    direction = DebtDirection.THEY_OWE if op_type == "debt_gave" else DebtDirection.I_OWE
+    direction = DebtDirection.THEY_OWE if parsed.get("type") == "debt_gave" else DebtDirection.I_OWE
 
     due_date = None
     due_str = parsed.get("due_date")
@@ -33,39 +33,30 @@ async def save_debt_from_parsed(callback: CallbackQuery, parsed: dict):
         except ValueError:
             pass
 
-    async with async_session_maker() as session:
-        repo = DebtRepository(session)
-        debt = await repo.create(
-            user_id=user_id,
-            direction=direction,
-            person_name=parsed.get("person_name", "?"),
-            amount=parsed.get("amount", 0),
-            currency=parsed.get("currency", "UZS"),
-            due_date=due_date,
-            description=parsed.get("description"),
+    try:
+        async with async_session_maker() as session:
+            debt = await issue_debt(
+                session,
+                user_id=callback.from_user.id,
+                direction=direction.value,
+                person_name=parsed.get("person_name", "?"),
+                amount=Decimal(str(parsed["amount"])),
+                currency=parsed.get("currency", "UZS"),
+                due_date=due_date,
+                description=parsed.get("description"),
+            )
+    except DebtServiceError as error:
+        await callback.message.edit_text(
+            f"❌ Долг не записан: {escape(str(error))}", parse_mode="HTML", reply_markup=None,
         )
-        person_name_val = parsed.get("person_name", "?")
-        amount_val = parsed.get("amount", 0)
-        currency_val = parsed.get("currency", "UZS")
-        tx_repo = TransactionRepository(session)
-        if direction == DebtDirection.THEY_OWE:
-            await tx_repo.create(
-                user_id=user_id, type="expense", amount=amount_val, currency=currency_val,
-                category="Долг выдан", description=f"Дал в долг: {person_name_val}",
-                source="debt_given", date=now_tashkent(),
-            )
-        else:
-            await tx_repo.create(
-                user_id=user_id, type="income", amount=amount_val, currency=currency_val,
-                category="Долг получен", description=f"Взял в долг: {person_name_val}",
-                source="debt_taken", date=now_tashkent(),
-            )
+        await callback.answer()
+        return
 
     direction_text = "Мне должен" if direction == DebtDirection.THEY_OWE else "Я должен"
     await callback.message.edit_text(
         f"✅ Долг записан! (ID: #{debt.id})\n\n"
         f"👤 {direction_text}: <b>{escape(debt.person_name)}</b>\n"
-        f"💰 <b>{debt.amount:,.0f} {escape(debt.currency)}</b>"
+        f"💰 <b>{format_amount(debt.amount, debt.currency)}</b>"
         + (f"\n📅 Срок: {due_date.strftime('%d.%m.%Y')}" if due_date else ""),
         parse_mode="HTML",
         reply_markup=None,
@@ -203,6 +194,9 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
 @router.message(PersonDebt.waiting_income_amount)
 async def handle_person_income(message: Message, state: FSMContext):
     """Человек вернул деньги → погашаем или уменьшаем долг."""
+    if message.text is None:  # голос, фото, стикер — ждём сумму дальше
+        await message.answer("❌ Введи сумму текстом:")
+        return
     text = message.text.strip().replace(" ", "").replace(",", ".")
     try:
         amount = float(text)
@@ -266,6 +260,9 @@ async def handle_person_income(message: Message, state: FSMContext):
 @router.message(PersonDebt.waiting_expense_amount)
 async def handle_person_expense(message: Message, state: FSMContext):
     """Я дал деньги → создаём новый долг или увеличиваем существующий."""
+    if message.text is None:  # голос, фото, стикер — ждём сумму дальше
+        await message.answer("❌ Введи сумму текстом:")
+        return
     text = message.text.strip().replace(" ", "").replace(",", ".")
     try:
         amount = float(text)
