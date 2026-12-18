@@ -1,34 +1,464 @@
 {
-  "_about": "Ответы API для scripts/screen_states.py: ключ — «МЕТОД путь» без параметров запроса. common — запросы, которые Mini App шлёт по пути к вкладке «Долги» (главная, настройки, сессия); states — ответы своего состояния, поверх common. Люди вымышленные — из scripts/seed_demo.py, суммы — как их свёл бы api/routers/debts.py:list_persons (закрытые долги удалены из they_owe/i_owe, новые сверху).",
-  "common": {
-    "GET /api/users/settings": {"pulse_enabled": false, "daily_report_enabled": false, "onboarding_done": true, "features_version": 0, "lang": "ru"},
-    "POST /api/session/start": {"session_id": 1},
-    "POST /api/session/ping": {"ok": true},
-    "POST /api/session/end": {"ok": true},
-    "GET /api/dashboard/": {
-      "month": {"year": 2026, "month": 12},
-      "summary": {"income": {}, "expense": {}},
-      "top_categories": [],
-      "debts": {"they_owe_me": 0, "i_owe": 0},
-      "credits": {"total_remaining": 0, "count": 0}
-    },
-    "GET /api/transactions/summary": {"summary": {"income": {}, "expense": {}}, "categories": []},
-    "GET /api/goals/": [],
-    "GET /api/leaderboard/": {"top10": [], "me": null, "total_users": 0},
-    "GET /api/dashboard/forecast": {"days_elapsed": 0, "days_total": 31, "spent_so_far": 0, "projected_total": 0, "last_month_total": 0, "diff_pct": null, "top_growing_category": null}
+ "_about": "Ответы API для scripts/screen_states.py в виде договора API этапа 2 (docs/api-debts.md): ключ — «МЕТОД путь» без параметров запроса, значение — {status, body}; \"hold\": true — ответ задержан, на снимке запрос ещё идёт. app — запросы приложения по пути к вкладке «Долги» (главная, настройки, сессия), действуют во всех состояниях; остальные ключи — состояния, их ответы поверх app. Сроки — метки {{today}}, {{today+N}}, {{today-N}}: стенд подставляет дату по местному календарю. Люди вымышленные — из scripts/seed_demo.py; Азиз с долгом в обе стороны и просроченный срок есть только здесь.",
+ "app": {
+  "GET /api/users/settings": {
+   "status": 200,
+   "body": {
+    "pulse_enabled": false,
+    "daily_report_enabled": false,
+    "onboarding_done": true,
+    "features_version": 0,
+    "lang": "ru"
+   }
   },
-  "states": {
-    "list": {
-      "GET /api/debts/persons": [
-        {"person_name": "Камола", "they_owe": {}, "i_owe": {"RUB": 2000.0}, "total_count": 1, "active_count": 1},
-        {"person_name": "Тимур", "they_owe": {"UZS": 1500000.0, "USD": 100.0}, "i_owe": {}, "total_count": 3, "active_count": 1},
-        {"person_name": "Азиз", "they_owe": {"UZS": 200000.0}, "i_owe": {}, "total_count": 1, "active_count": 1},
-        {"person_name": "Нодира", "they_owe": {}, "i_owe": {"USD": 50.0}, "total_count": 1, "active_count": 1},
-        {"person_name": "Жасур", "they_owe": {}, "i_owe": {}, "total_count": 2, "active_count": 0}
-      ]
+  "POST /api/session/start": {
+   "status": 200,
+   "body": {
+    "session_id": 1
+   }
+  },
+  "POST /api/session/ping": {
+   "status": 200,
+   "body": {
+    "ok": true
+   }
+  },
+  "POST /api/session/end": {
+   "status": 200,
+   "body": {
+    "ok": true
+   }
+  },
+  "GET /api/transactions/summary": {
+   "status": 200,
+   "body": {
+    "summary": {
+     "income": {
+      "UZS": 8150000
+     },
+     "expense": {
+      "UZS": 4150000
+     }
     },
-    "empty": {
-      "GET /api/debts/persons": []
-    }
+    "categories": [
+     {
+      "category": "Одежда и обувь",
+      "currency": "UZS",
+      "total": 850000
+     }
+    ]
+   }
+  },
+  "GET /api/goals/": {
+   "status": 200,
+   "body": []
+  },
+  "GET /api/leaderboard/": {
+   "status": 200,
+   "body": {
+    "top10": [],
+    "me": null,
+    "total_users": 0
+   }
+  },
+  "GET /api/dashboard/forecast": {
+   "status": 200,
+   "body": {
+    "days_elapsed": 19,
+    "days_total": 31,
+    "spent_so_far": 4150000,
+    "projected_total": 6771053,
+    "last_month_total": 0,
+    "diff_pct": null,
+    "top_growing_category": null
+   }
   }
+ },
+ "list": {
+  "GET /api/debts/persons": {
+   "status": 200,
+   "body": [
+    {
+     "person_name": "Тимур",
+     "they_owe": {
+      "UZS": 1500000,
+      "USD": 100
+     },
+     "i_owe": {},
+     "due": {
+      "they_owe": {
+       "UZS": "{{today+14}}T00:00:00",
+       "USD": null
+      },
+      "i_owe": {}
+     },
+     "total_count": 3,
+     "active_count": 1
+    },
+    {
+     "person_name": "Азиз",
+     "they_owe": {
+      "UZS": 200000
+     },
+     "i_owe": {
+      "USD": 12.5
+     },
+     "due": {
+      "they_owe": {
+       "UZS": "{{today+3}}T00:00:00"
+      },
+      "i_owe": {
+       "USD": "{{today-2}}T00:00:00"
+      }
+     },
+     "total_count": 2,
+     "active_count": 1
+    },
+    {
+     "person_name": "Нодира",
+     "they_owe": {},
+     "i_owe": {
+      "USD": 50
+     },
+     "due": {
+      "they_owe": {},
+      "i_owe": {
+       "USD": "{{today}}T00:00:00"
+      }
+     },
+     "total_count": 1,
+     "active_count": 1
+    },
+    {
+     "person_name": "Камола",
+     "they_owe": {},
+     "i_owe": {
+      "RUB": 2000
+     },
+     "due": {
+      "they_owe": {},
+      "i_owe": {
+       "RUB": "{{today+32}}T00:00:00"
+      }
+     },
+     "total_count": 1,
+     "active_count": 1
+    },
+    {
+     "person_name": "Жасур",
+     "they_owe": {},
+     "i_owe": {},
+     "due": {
+      "they_owe": {},
+      "i_owe": {}
+     },
+     "total_count": 2,
+     "active_count": 0
+    },
+    {
+     "person_name": "Лола",
+     "they_owe": {},
+     "i_owe": {},
+     "due": {
+      "they_owe": {},
+      "i_owe": {}
+     },
+     "total_count": 0,
+     "active_count": 0
+    }
+   ]
+  },
+  "GET /api/dashboard/": {
+   "status": 200,
+   "body": {
+    "month": {
+     "year": 2026,
+     "month": 12
+    },
+    "summary": {
+     "income": {
+      "UZS": 8150000
+     },
+     "expense": {
+      "UZS": 4150000
+     }
+    },
+    "top_categories": [
+     {
+      "category": "Одежда и обувь",
+      "currency": "UZS",
+      "total": 850000
+     },
+     {
+      "category": "Еда и рестораны",
+      "currency": "UZS",
+      "total": 895000
+     }
+    ],
+    "debts": {
+     "they_owe_me": 1700000,
+     "i_owe": 0,
+     "by_currency": {
+      "they_owe": {
+       "UZS": 1700000,
+       "USD": 100
+      },
+      "i_owe": {
+       "USD": 62.5,
+       "RUB": 2000
+      }
+     }
+    },
+    "credits": {
+     "total_remaining": 0,
+     "count": 0
+    }
+   }
+  }
+ },
+ "empty": {
+  "GET /api/debts/persons": {
+   "status": 200,
+   "body": []
+  },
+  "GET /api/dashboard/": {
+   "status": 200,
+   "body": {
+    "month": {
+     "year": 2026,
+     "month": 12
+    },
+    "summary": {
+     "income": {
+      "UZS": 8150000
+     },
+     "expense": {
+      "UZS": 4150000
+     }
+    },
+    "top_categories": [
+     {
+      "category": "Одежда и обувь",
+      "currency": "UZS",
+      "total": 850000
+     },
+     {
+      "category": "Еда и рестораны",
+      "currency": "UZS",
+      "total": 895000
+     }
+    ],
+    "debts": {
+     "they_owe_me": 0,
+     "i_owe": 0,
+     "by_currency": {
+      "they_owe": {},
+      "i_owe": {}
+     }
+    },
+    "credits": {
+     "total_remaining": 0,
+     "count": 0
+    }
+   }
+  }
+ },
+ "error": {
+  "GET /api/debts/persons": {
+   "status": 500,
+   "body": {
+    "detail": "Internal server error"
+   }
+  },
+  "GET /api/dashboard/": {
+   "status": 200,
+   "body": {
+    "month": {
+     "year": 2026,
+     "month": 12
+    },
+    "summary": {
+     "income": {
+      "UZS": 8150000
+     },
+     "expense": {
+      "UZS": 4150000
+     }
+    },
+    "top_categories": [
+     {
+      "category": "Одежда и обувь",
+      "currency": "UZS",
+      "total": 850000
+     },
+     {
+      "category": "Еда и рестораны",
+      "currency": "UZS",
+      "total": 895000
+     }
+    ],
+    "debts": {
+     "they_owe_me": 1700000,
+     "i_owe": 0,
+     "by_currency": {
+      "they_owe": {
+       "UZS": 1700000,
+       "USD": 100
+      },
+      "i_owe": {
+       "USD": 62.5,
+       "RUB": 2000
+      }
+     }
+    },
+    "credits": {
+     "total_remaining": 0,
+     "count": 0
+    }
+   }
+  }
+ },
+ "loading": {
+  "GET /api/debts/persons": {
+   "status": 200,
+   "body": [
+    {
+     "person_name": "Тимур",
+     "they_owe": {
+      "UZS": 1500000,
+      "USD": 100
+     },
+     "i_owe": {},
+     "due": {
+      "they_owe": {
+       "UZS": "{{today+14}}T00:00:00",
+       "USD": null
+      },
+      "i_owe": {}
+     },
+     "total_count": 3,
+     "active_count": 1
+    },
+    {
+     "person_name": "Азиз",
+     "they_owe": {
+      "UZS": 200000
+     },
+     "i_owe": {
+      "USD": 12.5
+     },
+     "due": {
+      "they_owe": {
+       "UZS": "{{today+3}}T00:00:00"
+      },
+      "i_owe": {
+       "USD": "{{today-2}}T00:00:00"
+      }
+     },
+     "total_count": 2,
+     "active_count": 1
+    },
+    {
+     "person_name": "Нодира",
+     "they_owe": {},
+     "i_owe": {
+      "USD": 50
+     },
+     "due": {
+      "they_owe": {},
+      "i_owe": {
+       "USD": "{{today}}T00:00:00"
+      }
+     },
+     "total_count": 1,
+     "active_count": 1
+    },
+    {
+     "person_name": "Камола",
+     "they_owe": {},
+     "i_owe": {
+      "RUB": 2000
+     },
+     "due": {
+      "they_owe": {},
+      "i_owe": {
+       "RUB": "{{today+32}}T00:00:00"
+      }
+     },
+     "total_count": 1,
+     "active_count": 1
+    },
+    {
+     "person_name": "Жасур",
+     "they_owe": {},
+     "i_owe": {},
+     "due": {
+      "they_owe": {},
+      "i_owe": {}
+     },
+     "total_count": 2,
+     "active_count": 0
+    },
+    {
+     "person_name": "Лола",
+     "they_owe": {},
+     "i_owe": {},
+     "due": {
+      "they_owe": {},
+      "i_owe": {}
+     },
+     "total_count": 0,
+     "active_count": 0
+    }
+   ],
+   "hold": true
+  },
+  "GET /api/dashboard/": {
+   "status": 200,
+   "body": {
+    "month": {
+     "year": 2026,
+     "month": 12
+    },
+    "summary": {
+     "income": {
+      "UZS": 8150000
+     },
+     "expense": {
+      "UZS": 4150000
+     }
+    },
+    "top_categories": [
+     {
+      "category": "Одежда и обувь",
+      "currency": "UZS",
+      "total": 850000
+     },
+     {
+      "category": "Еда и рестораны",
+      "currency": "UZS",
+      "total": 895000
+     }
+    ],
+    "debts": {
+     "they_owe_me": 1700000,
+     "i_owe": 0,
+     "by_currency": {
+      "they_owe": {
+       "UZS": 1700000,
+       "USD": 100
+      },
+      "i_owe": {
+       "USD": 62.5,
+       "RUB": 2000
+      }
+     }
+    },
+    "credits": {
+     "total_remaining": 0,
+     "count": 0
+    }
+   }
+  }
+ }
 }
