@@ -180,6 +180,12 @@ def _sanitize_input(text: str) -> str:
     return text[:_MAX_INPUT_LEN]
 
 
+def _valid_amount(amount: Any) -> bool:
+    """Число в допустимом диапазоне. bool — подкласс int, а NaN из json.loads не равен ни одному
+    числу: прямое сравнение «0 < amount <= предел» отсекает NaN и бесконечность, обратное — нет."""
+    return isinstance(amount, (int, float)) and not isinstance(amount, bool) and 0 < amount <= _MAX_AMOUNT
+
+
 def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
     """
     Валидирует ответ Claude — защита от prompt injection,
@@ -194,7 +200,7 @@ def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
     if op_type in ("expense", "income"):
         amount = data.get("amount")
         # amount должен быть числом в допустимом диапазоне
-        if not isinstance(amount, (int, float)) or amount <= 0 or amount > _MAX_AMOUNT:
+        if not _valid_amount(amount):
             return {"type": "unknown", "message": "Некорректная сумма"}
 
         currency = data.get("currency", "UZS")
@@ -209,7 +215,7 @@ def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
 
     elif op_type in ("debt_gave", "debt_received"):
         amount = data.get("amount")
-        if not isinstance(amount, (int, float)) or amount <= 0 or amount > _MAX_AMOUNT:
+        if not _valid_amount(amount):
             return {"type": "unknown", "message": "Некорректная сумма долга"}
 
         person = data.get("person_name", "")

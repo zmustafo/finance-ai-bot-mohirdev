@@ -1,5 +1,6 @@
 """Долги в боте (задание C1): долг из ИИ-разбора пишется сервисом долгов одной транзакцией; голос, фото
 или стикер вместо суммы не роняют обработчик. Обработчики зовутся напрямую, на тестовой базе (bot_db)."""
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -10,7 +11,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from bot.handlers import debts as bot_debts
 from bot.states.debt import PersonDebt
 from conftest import SCENARIO_USER
-from core.ai.parser import format_confirmation_text
+from core.ai.parser import _validate_parsed, format_confirmation_text
 from core.services import debts as service
 from test_debt_service import assert_one_truth, database, fetch
 
@@ -36,17 +37,24 @@ def reply(callback: MagicMock) -> str:
     return callback.message.edit_text.call_args.args[0]
 
 
-@pytest.mark.parametrize("amount, currency, shown", [(12.5, "USD", "12.50 USD"), (300000, "UZS", "300,000 UZS")])
-async def test_debt_from_parse_written_by_service(bot_db, fresh_engine, amount, currency, shown):
+@pytest.mark.parametrize("kind, amount, currency, shown, direction, operation, said", [
+    ("debt_gave", 12.5, "USD", "12.50 USD", "they_owe", ("expense", "debt_given"), "Мне должен"),
+    ("debt_gave", 300000, "UZS", "300,000 UZS", "they_owe", ("expense", "debt_given"), "Мне должен"),
+    ("debt_received", 12.5, "USD", "12.50 USD", "i_owe", ("income", "debt_taken"), "Я должен"),
+])
+async def test_debt_from_parse_written_by_service(bot_db, fresh_engine, kind, amount, currency, shown,
+                                                  direction, operation, said):
     callback = confirm_press()
-    await bot_debts.save_debt_from_parsed(callback, parsed_debt("debt_gave", "Сардор", amount, currency))
+    await bot_debts.save_debt_from_parsed(callback, parsed_debt(kind, "Сардор", amount, currency))
 
     assert shown in reply(callback)
+    assert said in reply(callback)
     expected = f"{amount:.2f}"
     assert [(str(a), c, d) for a, c, d in await fetch(fresh_engine, "SELECT amount, currency, direction FROM debts")] \
-        == [(expected, currency, "they_owe")]
-    assert [(str(a), p) for a, p in await fetch(fresh_engine, "SELECT amount, person_name FROM transactions")] \
-        == [(expected, "Сардор")]
+        == [(expected, currency, direction)]
+    assert [(str(a), p, t, s) for a, p, t, s in
+            await fetch(fresh_engine, "SELECT amount, person_name, type, source FROM transactions")] \
+        == [(expected, "Сардор", *operation)]
     assert [(r, str(a)) for r, a in await fetch(fresh_engine, "SELECT role, amount FROM debt_links")] \
         == [("issue", expected)]
     await assert_one_truth(fresh_engine)
@@ -97,3 +105,14 @@ async def test_amount_not_text_keeps_waiting(handler, waiting, kind):
 @pytest.mark.parametrize("amount, currency, shown", [(12.5, "USD", "12.50 USD"), (300000, "UZS", "300,000 UZS")])
 async def test_confirmation_card_amount_not_rounded(amount, currency, shown):
     assert shown in format_confirmation_text(parsed_debt("debt_gave", "Сардор", amount, currency))
+
+
+@pytest.mark.parametrize("kind", ["expense", "income", "debt_gave", "debt_received"])
+@pytest.mark.parametrize("raw_amount", ["NaN", "true", "Infinity", "-Infinity", "1" + "0" * 400])
+async def test_not_a_number_amount_refused(kind, raw_amount):
+    # json.loads пропускает NaN, Infinity и true — разбор должен отказать, карточка — не падать
+    parsed = _validate_parsed(json.loads(
+        f'{{"type": "{kind}", "amount": {raw_amount}, "currency": "USD", "person_name": "Сардор"}}'))
+
+    assert parsed["type"] == "unknown"
+    assert format_confirmation_text(parsed) == "❓ Не удалось распознать операцию"
