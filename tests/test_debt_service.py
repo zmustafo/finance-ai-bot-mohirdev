@@ -515,14 +515,16 @@ async def test_close_with_nothing_to_close_is_refused_and_nothing_changes(sessio
     assert await database(fresh_engine) == before
 
 
-NO_AMOUNT = {name: bad for name, bad in BAD_INPUT.items() if "amount" not in bad}
+# Неверный ввод «Закрыть» по человеку: суммы у него нет, а код EUR старого долга он принимает (вопрос 41)
+CLOSE_BAD_INPUT = {name: bad for name, bad in BAD_INPUT.items() if "amount" not in bad and name != "валюта EUR"}
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("bad", NO_AMOUNT.values(), ids=NO_AMOUNT.keys())
+@pytest.mark.parametrize("bad", CLOSE_BAD_INPUT.values(), ids=CLOSE_BAD_INPUT.keys())
 async def test_close_person_with_invalid_input_is_refused(sessions, fresh_engine, bad):
-    """Защищает: «Закрыть» по человеку проверяет ввод, как возврат: валюта из списка, направление, имя; код
-    валюты не из списка — отказ, даже если старый долг с таким кодом есть (вопрос 41, ДОПУЩЕНИЕ)."""
+    """Защищает: «Закрыть» по человеку проверяет ввод, как возврат: код валюты строчными или пустой, направление,
+    имя — отказ, хотя старый долг в EUR есть; в базе ничего не меняется. «Закрыть» в EUR — отдельный тест
+    (вопрос 41)."""
     await issue(sessions)
     await add_old_debt(sessions, "EUR", Decimal("500"))
     before = await database(fresh_engine)
@@ -531,6 +533,89 @@ async def test_close_person_with_invalid_input_is_refused(sessions, fresh_engine
         await close_person(sessions, **bad)
 
     assert await database(fresh_engine) == before
+
+
+@contextmanager
+def statements(engine):
+    """SQL-запросы, ушедшие в базу через этот движок, пока открыт блок."""
+    sent = []
+
+    def remember(_conn, _cursor, statement, *_):
+        sent.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", remember)
+    try:
+        yield sent
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", remember)
+
+
+@pytest.mark.anyio
+async def test_old_debt_is_repaid_and_closed_in_its_own_currency(sessions, fresh_engine):
+    """Защищает вопрос 41: старый долг с кодом валюты не из списка гасится в своей валюте — возврат части
+    проходит, операция в его валюте; «Закрыть» по человеку закрывает остаток в ней же (ДОПУЩЕНИЕ записи
+    «Вопрос 41: …», 17.12). Новый долг с таким кодом не выдаётся: новый ввод — только UZS, USD, RUB."""
+    old = await add_old_debt(sessions, "EUR", Decimal("500"))
+
+    repayment = await repay(sessions, amount=Decimal("200"), currency="EUR")
+
+    assert await links_of(fresh_engine, repayment) == [(old.id, "repayment", Decimal("200.00"))]
+    assert await fetch(fresh_engine, f"SELECT paid_amount, status FROM debts WHERE id = {old.id}") == [
+        (Decimal("200.00"), "partial")]
+    await assert_one_truth(fresh_engine)
+
+    closing = await close_person(sessions, currency="EUR")
+
+    assert await links_of(fresh_engine, closing) == [(old.id, "repayment", Decimal("300.00"))]
+    assert await fetch(fresh_engine, f"SELECT paid_amount, status FROM debts WHERE id = {old.id}") == [
+        (Decimal("500.00"), "closed")]
+    assert await fetch(fresh_engine, f"SELECT source, amount, currency FROM transactions "
+                                     f"WHERE id IN ({repayment.id}, {closing.id}) ORDER BY id") == [
+        ("debt_returned", Decimal("200.00"), "EUR"), ("debt_returned", Decimal("300.00"), "EUR")]
+    await assert_one_truth(fresh_engine)
+    before = await database(fresh_engine)
+
+    with pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
+        await issue(sessions, currency="EUR")
+
+    assert await database(fresh_engine) == before
+
+
+NO_OPEN_DEBT_IN_CODE = {  # у Сардора открыты старый долг «мне должны» в EUR и долг в UZS
+    "другое направление": {"currency": "EUR", "direction": "i_owe"},
+    "другой человек": {"currency": "EUR", "person_name": "Камола"},
+    "другой пользователь": {"currency": "EUR", "user_id": USER + 1},
+    "код строчными": {"currency": "eur"},
+    "код из списка строчными": {"currency": "uzs"},
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("action", [repay, close_person], ids=["возврат", "закрыть всё у человека"])
+async def test_code_outside_list_without_open_debt_in_it_is_refused(sessions, fresh_engine, action):
+    """Защищает вопрос 41: код не из списка возврат и «Закрыть» принимают, только если у человека открыт долг
+    с этим кодом в этом направлении. Иначе — прежний отказ «Валюта — одна из …», а не «Возврат больше остатка»
+    или «Закрывать нечего»: другое направление, человек или пользователь, код строчными, старый долг уже закрыт;
+    код не строка — отказ до первого запроса к базе. В базе ничего не меняется."""
+    await add_old_debt(sessions, "EUR", Decimal("500"))
+    await issue(sessions)
+    before = await database(fresh_engine)
+
+    with statements(fresh_engine) as checked:
+        for bad in NO_OPEN_DEBT_IN_CODE.values():
+            with pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
+                await action(sessions, **bad)
+    with statements(fresh_engine) as unchecked, pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
+        await action(sessions, currency=None)
+    assert checked and not unchecked  # код-строку сверяют с долгами в базе, код не строку — нет
+    assert await database(fresh_engine) == before
+
+    await close_person(sessions, currency="EUR")  # старый долг закрыт: открытого долга в EUR больше нет
+    closed = await database(fresh_engine)
+    with pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
+        await action(sessions, currency="EUR")
+    assert await database(fresh_engine) == closed
+    await assert_one_truth(fresh_engine)
 
 
 async def cancel(sessions, operation_id: int):

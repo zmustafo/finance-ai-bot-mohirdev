@@ -26,6 +26,7 @@ _AMOUNT_LIMIT = Decimal(10) ** 13  # Numeric(15, 2): до 13 цифр до то�
 _CENT = Decimal("0.01")
 _OPEN = (DebtStatus.ACTIVE.value, DebtStatus.PARTIAL.value)  # открытые долги — с остатком
 _EDITABLE = frozenset({"type", "amount", "currency", "category", "description", "date"})  # PUT /api/transactions/{id}
+_CURRENCY_REFUSAL = f"Валюта — одна из {', '.join(CURRENCIES)}"
 
 # Тип, источник и категория операции — как у Mini App (_ACTION_MAP в api/routers/debts.py)
 _OPERATIONS = {
@@ -54,19 +55,20 @@ def _amount(value) -> Decimal:
     return amount.quantize(_CENT)
 
 
-def _check_person(direction, person_name, currency) -> None:
-    """Проверяет ввод человека до первого запроса к базе: валюта из списка, направление, имя."""
-    if currency not in CURRENCIES:
-        raise DebtServiceError(f"Валюта — одна из {', '.join(CURRENCIES)}")
+def _check_person(direction, person_name, currency, *, any_code: bool = False) -> None:
+    """Проверяет ввод человека до первого запроса к базе: валюта, направление, имя. Валюта — из списка; с any_code —
+    любая строка: её сверят с открытыми долгами человека (_open_debts, вопрос 41)."""
+    if not isinstance(currency, str) or (currency not in CURRENCIES and not any_code):
+        raise DebtServiceError(_CURRENCY_REFUSAL)
     if direction not in DIRECTIONS:
         raise DebtServiceError("Направление — they_owe (мне должны) или i_owe (я должен)")
     if not isinstance(person_name, str) or not person_name.strip() or len(person_name) > MAX_NAME_LENGTH:
         raise DebtServiceError(f"Имя человека — непустое, до {MAX_NAME_LENGTH} символов")
 
 
-def _checked_amount(direction, person_name, amount, currency) -> Decimal:
+def _checked_amount(direction, person_name, amount, currency, *, any_code: bool = False) -> Decimal:
     """Проверяет ввод до первого запроса к базе; возвращает сумму как Decimal с двумя знаками."""
-    _check_person(direction, person_name, currency)
+    _check_person(direction, person_name, currency, any_code=any_code)
     return _amount(amount)
 
 
@@ -101,6 +103,16 @@ async def _locked_debts(session: AsyncSession, *conditions) -> list[Debt]:
     return list((await session.scalars(
         select(Debt).where(*conditions).order_by(Debt.created_at, Debt.id)
         .with_for_update().execution_options(populate_existing=True))).all())
+
+
+async def _open_debts(session: AsyncSession, user_id: int, direction: str, person_name: str,
+                      currency: str) -> list[Debt]:
+    """Открытые долги человека в этой валюте и направлении, заблокированные в порядке погашения. Код валюты не из
+    списка принимается, только если такие долги есть: старый долг гасится в своей валюте (вопрос 41)."""
+    debts = await _locked_debts(session, *_person(user_id, direction, person_name, currency), Debt.status.in_(_OPEN))
+    if currency not in CURRENCIES and not debts:
+        raise DebtServiceError(_CURRENCY_REFUSAL)
+    return debts
 
 
 async def _repaid(session: AsyncSession, debt_ids: list[int]) -> dict[int, Decimal]:
@@ -200,12 +212,12 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
 
     Сначала самые старые по дате записи, при равной дате — по номеру (F13; ДОПУЩЕНИЕ, вопрос 24), каждому
     долгу не больше остатка. Больше общего остатка — отказ (ДОПУЩЕНИЕ, вопрос 28). Человек — точное
-    person_name, как в DebtRepository.get_by_person.
+    person_name, как в DebtRepository.get_by_person. Валюта — из списка или код открытого старого долга человека
+    в этом направлении (вопрос 41).
     """
-    amount = _checked_amount(direction, person_name, amount, currency)
+    amount = _checked_amount(direction, person_name, amount, currency, any_code=True)
     async with _one_transaction(session):
-        debts = await _locked_debts(session, *_person(user_id, direction, person_name, currency),
-                                    Debt.status.in_(_OPEN))
+        debts = await _open_debts(session, user_id, direction, person_name, currency)
         parts = _allocate(debts, await _checked_repaid(session, debts), amount, currency)
         operation = await _write_repayment(session, _operation(
             DebtLinkRole.REPAYMENT, user_id=user_id, direction=direction, person_name=person_name, amount=amount,
@@ -227,11 +239,11 @@ async def close_debt(session: AsyncSession, *, user_id: int, debt_id: int,
 async def close_person_debts(session: AsyncSession, *, user_id: int, direction: str, person_name: str,
                              currency: str, description: Optional[str] = None) -> Transaction:
     """«Закрыть» весь остаток человека в этой валюте и направлении: одна операция возврата, связанная с каждым
-    открытым долгом на его остаток (F13, F17; вариант вопроса 24)."""
-    _check_person(direction, person_name, currency)
+    открытым долгом на его остаток (F13, F17; вариант вопроса 24). Валюта — как у возврата части: код старого
+    долга не из списка тоже (вопрос 41; ДОПУЩЕНИЕ записи «Вопрос 41: …», 17.12)."""
+    _check_person(direction, person_name, currency, any_code=True)
     async with _one_transaction(session):
-        debts = await _locked_debts(session, *_person(user_id, direction, person_name, currency),
-                                    Debt.status.in_(_OPEN))
+        debts = await _open_debts(session, user_id, direction, person_name, currency)
         operation = await _close(session, debts, description)
     return operation
 

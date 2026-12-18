@@ -65,7 +65,8 @@ EXPECTED_TOTALS = {
     B: {("they_owe", "UZS"): D(390000)},
 }
 # Возврат части на перенесённые долги: пользователь, направление, человек, сумма, валюта — виды 1 и 2, вид 1
-# из ИИ-разбора, виды 3, 5, 6 и 7, второй пользователь, человек с двумя долгами
+# из ИИ-разбора, виды 3, 5, 6 и 7, второй пользователь, человек с двумя долгами, долг с кодом валюты не из
+# списка — в его валюте (вопрос 41)
 REPAYMENTS = [
     (A, "they_owe", "Сардор", D(50000), "UZS"),
     (A, "i_owe", "Ольга", D(50), "USD"),
@@ -74,6 +75,7 @@ REPAYMENTS = [
     (A, "they_owe", "Дилшод", D(100000), "UZS"),
     (B, "they_owe", "Сардор", D(10000), "UZS"),
     (B, "they_owe", "Лола", D(5000), "UZS"),
+    (A, "they_owe", "Жасур", D(10), "EUR"),
 ]
 # Отчёт пробного прогона этой базы: начало заголовка раздела → его пункты. Номера — по порядку строк в conftest.py
 DRY_RUN_REPORT = {
@@ -358,9 +360,9 @@ def test_cli_prints_dry_run_and_exits_with_refusal_text(v090_db_url, monkeypatch
 @pytest.mark.anyio
 async def test_service_repays_migrated_debts_after_apply(v090_db_url, v090_engine):
     """Защищает переход на сервис этапа 1а: если новая версия запущена до переноса, возврат на старый долг
-    отказывает («сначала перенос»); после --apply возврат части проходит на долги видов 1–3, 5–7 в валюте из
-    списка, остатки уменьшаются на его сумму, база верна по разделу 3; код валюты не из списка — отказ, как до
-    переноса (вопрос 41)."""
+    отказывает («сначала перенос»); после --apply возврат части проходит на долги видов 1–3, 5–7 и на старый
+    долг с кодом валюты не из списка — в его валюте (вопрос 41); остатки уменьшаются на его сумму, база верна
+    по разделу 3."""
     async with v090_engine.begin() as conn:  # старт новой версии создаёт таблицу связей
         await conn.run_sync(Base.metadata.create_all, tables=[DebtLink.__table__])
     async with AsyncSession(v090_engine) as session:
@@ -374,9 +376,6 @@ async def test_service_repays_migrated_debts_after_apply(v090_db_url, v090_engin
         for user_id, direction, name, amount, currency in REPAYMENTS:
             await service.repay_debts(session, user_id=user_id, direction=direction, person_name=name,
                                       amount=amount, currency=currency)
-        with pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
-            await service.repay_debts(session, user_id=A, direction="they_owe", person_name="Жасур",
-                                      amount=D(10), currency="EUR")
         totals = {user_id: await service.debt_totals(session, user_id=user_id) for user_id in EXPECTED_TOTALS}
     await assert_migrated(v090_engine)
     expected = {user_id: dict(user_totals) for user_id, user_totals in EXPECTED_TOTALS.items()}
