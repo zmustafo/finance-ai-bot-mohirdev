@@ -65,3 +65,22 @@ FAILED tests/test_scenarios.py::test_c5_same_totals_everywhere
 - С3: карточку «200 000 → 150 000 UZS» и «❌ Отмена».
 - С4: метку «осталось 7 дней» (F10).
 - Шаги в Mini App — по коду и таблице `PRD.md`, экраны не прогонялись.
+
+## F6: доход и расход месяца без долгов
+
+Тест первым — `tests/test_monthly_summary.py`; вывод до правки `get_monthly_summary`, слева — получено:
+
+```
+.venv\Scripts\python -m pytest tests/test_monthly_summary.py -vv --tb=short
+
+tests/test_monthly_summary.py::test_debts_through_service_do_not_change_month FAILED
+E   AssertionError: assert {'income': {'USD': 50.0, 'UZS': 5050000.0}, 'expense': {'USD': 20.0, 'UZS': 300000.0}} == {'income': {'UZS': 5000000.0}, 'expense': {'UZS': 100000.0}}
+tests/test_monthly_summary.py::test_old_debt_operations_do_not_count FAILED
+E   AssertionError: assert {'income': {'UZS': 5140000.0}, 'expense': {'UZS': 140000.0}} == {'income': {'UZS': 5000000.0}, 'expense': {}}
+tests/test_monthly_summary.py::test_credit_payment_stays_expense PASSED
+========================= 2 failed, 1 passed in 2.69s =========================
+```
+
+После правки — `3 passed in 3.42s`.
+
+**После F6:** С1 зелёный, пометка снята (`1 passed, 4 xfailed in 6.40s`); ошибок 4 из 5 — С2–С5, причины те же, что в разборе выше.
