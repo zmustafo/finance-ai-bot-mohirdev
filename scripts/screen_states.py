@@ -6,11 +6,12 @@ scripts/fixtures/screen_states.json. Сервер API, база и бот не �
 
 Файл ответов — в виде договора API (docs/api-debts.md): {status, body}, сроки — метками {{today±N}}, которые стенд
 заменяет датой по местному календарю; "hold": true — ответ не отдаётся, на снимке запрос ещё идёт (состояние loading).
+Вместо одного ответа можно дать список: ответы отдаются по очереди, последний повторяется (карточка до и после записи).
 Служебные ключи состояния: "_base" — взять ответы другого состояния (с его "_base") и положить свои поверх; "_wait" — data-state экрана,
 которого ждать (по умолчанию имя состояния); "_steps" — шаги после загрузки по порядку: {"click": селектор}
-(с "at": [x, y] — нажать в этой точке элемента),
+(с "at": [x, y] — нажать в этой точке элемента, с "count": 2 — двойное нажатие),
 {"fill": селектор, "text": текст}, {"press": клавиша} — действия пользователя, их число печатается; {"expect": выражение JS}
-— ждать, пока станет истинным; {"posts": N} — сколько запросов на запись (не GET, кроме /api/session/) ушло к этому шагу; {"body": {...}} —
+— ждать, пока станет истинным; {"wait": мс} — ждать заданное время; {"posts": N} — сколько запросов на запись (не GET, кроме /api/session/) ушло к этому шагу; {"body": {...}} —
 поля тела последнего такого запроса; {"shot": имя} — промежуточный снимок. Тело каждого запроса на запись печатается.
 Ошибка прогона (код 1): запрос /api, которого нет в файле ответов, ошибка страницы или ошибка в консоли (кроме строки
 браузера о коде ≥ 400, если этот код задан в файле), вкладка не дошла до своего состояния (data-state экрана). До запуска: cd mini_app, npm ci, npm run build; нужны playwright и Edge.
@@ -93,11 +94,15 @@ def run_steps(page, steps: list[dict], writes: list[dict], out_dir: Path, stem: 
     for i, step in enumerate(steps, 1):
         if "click" in step:
             at = step.get("at")  # точка внутри элемента: фон листа в центре закрыт самим листом
-            page.locator(step["click"]).first.click(position={"x": at[0], "y": at[1]} if at else None)
+            page.locator(step["click"]).first.click(position={"x": at[0], "y": at[1]} if at else None,
+                                                    click_count=step.get("count", 1))
         elif "fill" in step:
             page.locator(step["fill"]).first.fill(step["text"])
         elif "press" in step:
             page.keyboard.press(step["press"])
+        elif "wait" in step:
+            page.wait_for_timeout(step["wait"])
+            continue
         elif "expect" in step:
             page.wait_for_function(step["expect"], timeout=5_000)  # ошибка Playwright — шаг не выполнен
             continue
@@ -129,9 +134,11 @@ def run(args: argparse.Namespace) -> int:
     loaded = load_responses(args.fixtures, args.state, args.lang, date.today())
     meta = {key: loaded.pop(key) for key in [k for k in loaded if k.startswith("_")]}
     responses = loaded
-    fail_codes_expected = any(entry["status"] >= 400 for entry in responses.values())
+    fail_codes_expected = any(entry["status"] >= 400 for value in responses.values()
+                              for entry in (value if isinstance(value, list) else [value]))
     errors: list[str] = []
     writes: list[dict] = []  # тела запросов на запись по порядку, кроме сессии
+    served: dict[str, int] = {}  # сколько раз отдан ответ-список
 
     def answer_api(route, request) -> None:
         key = f"{request.method} {unquote(urlsplit(request.url).path)}"
@@ -144,6 +151,9 @@ def run(args: argparse.Namespace) -> int:
             route.fulfill(status=501, content_type="application/json", body='{"detail": "нет в файле ответов"}')
             return
         entry = responses[key]
+        if isinstance(entry, list):  # по очереди, последний повторяется
+            entry = entry[min(served.get(key, 0), len(entry) - 1)]
+            served[key] = served.get(key, 0) + 1
         if entry.get("hold"):
             return  # ответ задержан: запрос висит до конца прогона
         route.fulfill(status=entry["status"], content_type="application/json",
