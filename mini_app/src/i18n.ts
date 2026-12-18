@@ -288,6 +288,7 @@ export const translations = {
       rest: (s: string) => `Остаток: ${s}`,
       tooMuch: (s: string) => `Больше остатка (${s}). Вернули всё — нажмите «Закрыть»`,
       gaveBtn: 'Я дал в долг', tookBtn: 'Я взял в долг',
+      delPerson: 'Удалить человека', opDate: 'Дата операции',
     },
   },
   uz: {
@@ -598,6 +599,7 @@ export const translations = {
       rest: (s: string) => `Qoldiq: ${s}`,
       tooMuch: (s: string) => `Qoldiqdan ko'p (${s}). Hammasi qaytarilgan bo'lsa — «Yopish»ni bosing`,
       gaveBtn: 'Qarz berdim', tookBtn: 'Qarz oldim',
+      delPerson: "Shaxsni o'chirish", opDate: 'Operatsiya sanasi',
     },
   },
 }

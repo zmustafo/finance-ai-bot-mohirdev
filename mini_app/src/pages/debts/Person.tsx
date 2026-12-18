@@ -1,8 +1,8 @@
 import { useEffect, useState, useCallback } from 'react'
-import { motion } from 'framer-motion'
 import { haptic } from '../../utils/haptic'
 import { ListSkeleton } from '../../components/Skeleton'
 import DueBadge from '../../components/DueBadge'
+import Sheet from '../../components/Sheet'
 import { getPersonDetail, deleteTransaction, updateTransaction, deletePerson, generateDebtReport } from '../../api/client'
 import { useAppContext } from '../../App'
 import { translations } from '../../i18n'
@@ -13,9 +13,9 @@ import PartialSheet from './PartialSheet'
 import { fmtAmount, sortCurrencies } from './format'
 import './debts.css'
 
-/* Карточка человека по прототипу docs/design/dolgi-prototype.html (personView, bal).
+/* Карточка человека по прототипу docs/design/dolgi-prototype.html (personView, bal, tx, editBody, reportBody).
    Остатки и сроки — из ответа GET /api/debts/persons/{имя} (договор API, 3.3) как пришли: экран их не считает.
-   История операций, правка, удаление человека и отчёт — прежние, перенесены из pages/Debts.tsx. */
+   Удаление человека, правка и удаление операции, отчёт — прежние запросы; листы — на общем components/Sheet. */
 
 const DIRS: Dir[] = ['they_owe', 'i_owe']
 const CLS: Record<Dir, string> = { they_owe: 'they', i_owe: 'me' }
@@ -24,6 +24,17 @@ const SIGN: Record<Dir, string> = { they_owe: '+', i_owe: '−' }
 const PlusIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+  </svg>
+)
+const TrashIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6M10 11v6M14 11v6" />
+  </svg>
+)
+const EditIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
+    <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
   </svg>
 )
 
@@ -36,14 +47,10 @@ export default function Person({ personName, onBack }: { personName: string; onB
   const [loading, setLoading] = useState(true)
   const [addDir, setAddDir] = useState<Dir | null>(null)
   const [partial, setPartial] = useState<{ dir: Dir; cur: string; rest: number } | null>(null)
-  const [editTx, setEditTx]               = useState<PersonTx | null>(null)
+  const [editTx, setEditTx] = useState<PersonTx | null>(null)
   const [deletingPerson, setDeletingPerson] = useState(false)
-  const [reportOpen, setReportOpen]       = useState(false)
-  const [reportSending, setReportSending] = useState(false)
-  const [reportDone, setReportDone]       = useState(false)
-  const [reportError, setReportError]     = useState('')
+  const [reportOpen, setReportOpen] = useState(false)
   const tReports = translations[lang].reports
-  const tTx = translations[lang].transactions
 
   const load = useCallback((silent = false) => {
     if (!silent) setLoading(true)
@@ -91,11 +98,11 @@ export default function Person({ personName, onBack }: { personName: string; onB
           onSaved={() => { setPartial(null); load(true) }} />
       )}
       {editTx !== null && (
-        <EditTxSheet
-          tx={editTx}
-          onClose={() => setEditTx(null)}
-          onSuccess={() => { setEditTx(null); load(true) }}
-        />
+        <EditTxSheet tx={editTx} onClose={() => setEditTx(null)}
+          onSuccess={() => { setEditTx(null); load(true) }} />
+      )}
+      {reportOpen && (
+        <ReportSheet personName={personName} txCount={data?.transactions.length ?? 0} onClose={() => setReportOpen(false)} />
       )}
 
       <div className="top">
@@ -108,14 +115,8 @@ export default function Person({ personName, onBack }: { personName: string; onB
         <h1>{personName}</h1>
         {/* Удалить человека — только если нет ни одной транзакции */}
         {!hasTx && !loading && (
-          <motion.button whileTap={{ scale: 0.9 }} onClick={handleDeletePerson} disabled={deletingPerson} style={{
-            background: 'var(--red-bg)', border: '1px solid rgba(255,71,87,0.3)',
-            borderRadius: 12, padding: '8px 10px', cursor: 'pointer', flexShrink: 0,
-          }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-              <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" stroke="var(--red)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          </motion.button>
+          <button type="button" className="icon-btn danger" data-act="del-person" aria-label={tp.delPerson}
+            onClick={handleDeletePerson} disabled={deletingPerson}><TrashIcon /></button>
         )}
       </div>
 
@@ -145,61 +146,8 @@ export default function Person({ personName, onBack }: { personName: string; onB
       <div className="acts">
         <button type="button" className="btn btn-2" data-dir="they_owe" onClick={() => setAddDir('they_owe')}><PlusIcon /><span>{tp.gaveBtn}</span></button>
         <button type="button" className="btn btn-2" data-dir="i_owe" onClick={() => setAddDir('i_owe')}><PlusIcon /><span>{tp.tookBtn}</span></button>
-        <button type="button" className="btn btn-2 wide"
-          onClick={() => { setReportDone(false); setReportError(''); setReportOpen(true) }}>{tReports.reportBtn}</button>
+        <button type="button" className="btn btn-2 wide" data-act="open-report" onClick={() => setReportOpen(true)}>{tReports.reportBtn}</button>
       </div>
-
-      {/* ── DebtReportSheet ── */}
-      {reportOpen && (
-        <>
-          <div onClick={() => setReportOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 200 }} />
-          <div style={{
-            position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 201,
-            background: 'var(--surface)', borderRadius: '20px 20px 0 0',
-            padding: '20px 20px 36px', boxShadow: '0 -8px 40px rgba(0,0,0,0.3)',
-          }}>
-            <div style={{ width: 36, height: 4, borderRadius: 2, background: 'var(--border)', margin: '0 auto 18px' }} />
-            <p style={{ fontSize: 17, fontWeight: 700, marginBottom: 16 }}>{tReports.debtReport} {personName}</p>
-
-            {reportDone ? (
-              <div style={{ background: 'rgba(0,212,170,0.1)', border: '1px solid rgba(0,212,170,0.25)', borderRadius: 14, padding: 16, textAlign: 'center' }}>
-                <p style={{ fontSize: 15, fontWeight: 600, color: 'var(--green)' }}>{tReports.sent}</p>
-              </div>
-            ) : (
-              <>
-                <div style={{ background: 'var(--surface-2)', borderRadius: 14, padding: '12px 16px', marginBottom: 16 }}>
-                  <p style={{ fontSize: 14, fontWeight: 600 }}>👤 {personName}</p>
-                  <p style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 4 }}>
-                    {tTx.txCount(data?.transactions.length ?? 0)}
-                  </p>
-                </div>
-                {reportError && <p style={{ color: 'var(--red)', fontSize: 13, marginBottom: 10, textAlign: 'center' }}>{reportError}</p>}
-                <button
-                  disabled={reportSending}
-                  onClick={async () => {
-                    setReportSending(true); setReportError('')
-                    try {
-                      await generateDebtReport(personName)
-                      setReportDone(true)
-                      setTimeout(() => setReportOpen(false), 2000)
-                    } catch {
-                      setReportError(tReports.errSend)
-                    } finally {
-                      setReportSending(false)
-                    }
-                  }}
-                  style={{
-                    width: '100%', padding: '14px 0', borderRadius: 14, border: 'none',
-                    background: reportSending ? 'var(--surface-2)' : 'var(--accent)',
-                    color: reportSending ? 'var(--text-3)' : '#fff',
-                    fontSize: 15, fontWeight: 700, cursor: reportSending ? 'default' : 'pointer',
-                  }}
-                >{reportSending ? tReports.creating : tReports.createBtn}</button>
-              </>
-            )}
-          </div>
-        </>
-      )}
 
       {loading ? (
         <ListSkeleton rows={3} />
@@ -209,16 +157,11 @@ export default function Person({ personName, onBack }: { personName: string; onB
           {data && data.transactions.length > 0 ? (
             <div style={{ marginBottom: 24 }}>
               <SectionLabel label={t.history} />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <ul className="txs">
                 {data.transactions.map(tx => (
-                  <TxRow
-                    key={tx.id}
-                    tx={tx}
-                    onEdit={() => setEditTx(tx)}
-                    onDelete={() => handleDeleteTx(tx.id)}
-                  />
+                  <TxRow key={tx.id} tx={tx} onEdit={() => setEditTx(tx)} onDelete={() => handleDeleteTx(tx.id)} />
                 ))}
-              </div>
+              </ul>
             </div>
           ) : data ? (
             <Empty icon="📋" text={t.historyEmpty} />
@@ -229,10 +172,11 @@ export default function Person({ personName, onBack }: { personName: string; onB
   )
 }
 
-/* ─── Строка транзакции в истории ─── */
+/* ─── Строка операции в истории — по прототипу (tx): сумма под подписью, кнопки 44×44 с подписью и суммой ─── */
 function TxRow({ tx, onEdit, onDelete }: { tx: PersonTx; onEdit: () => void; onDelete: () => void }) {
   const { lang } = useAppContext()
   const t = translations[lang].debts
+  const tTx = translations[lang].transactions
   const isIncome = tx.type === 'income'
   const locale = lang === 'uz' ? 'uz-UZ' : 'ru-RU'
   const date = new Date(tx.date).toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric' })
@@ -252,68 +196,39 @@ function TxRow({ tx, onEdit, onDelete }: { tx: PersonTx; onEdit: () => void; onD
 
   const label = tx.source ? (sourceLabel[tx.source] ?? tx.category ?? '') : (tx.category ?? '')
   const icon  = tx.source ? (sourceIcon[tx.source] ?? (isIncome ? '📥' : '📤')) : (isIncome ? '📥' : '📤')
+  const amt = `${isIncome ? '+' : '−'}${fmtAmount(tx.amount)} ${tx.currency}`
 
   return (
-    <div style={{
-      background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14,
-      padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12,
-    }}>
-      <div style={{
-        width: 38, height: 38, borderRadius: 11, flexShrink: 0,
-        background: isIncome ? 'var(--green-bg)' : 'var(--red-bg)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16,
-      }}>
-        {icon}
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', marginBottom: 2 }}>{label}</p>
-        {tx.description && (
-          <p style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.description}</p>
-        )}
-        <p style={{ fontSize: 11, color: 'var(--text-3)' }}>{date}</p>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <p style={{ fontSize: 16, fontWeight: 700, color: isIncome ? 'var(--green)' : 'var(--red)', whiteSpace: 'nowrap' }}>
-          {isIncome ? '+' : '-'}{fmtAmount(tx.amount)} {tx.currency}
-        </p>
-        <button onClick={onEdit} style={{
-          background: 'var(--surface-2)', border: '1px solid var(--border)',
-          borderRadius: 9, padding: '6px 8px', cursor: 'pointer', flexShrink: 0,
-        }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-            <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" stroke="var(--text-3)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" stroke="var(--text-3)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-        </button>
-        <button onClick={onDelete} style={{
-          background: 'var(--red-bg)', border: '1px solid var(--border)',
-          borderRadius: 9, padding: '6px 8px', cursor: 'pointer', flexShrink: 0,
-        }}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none">
-            <polyline points="3 6 5 6 21 6" stroke="var(--red)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" stroke="var(--red)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <path d="M10 11v6M14 11v6" stroke="var(--red)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-        </button>
-      </div>
-    </div>
+    <li className="tx" data-tx={tx.id}>
+      <span className={`tx-ico ${isIncome ? 'in' : 'out'}`} aria-hidden="true">{icon}</span>
+      <span className="tx-main">
+        <span className="tx-label">{label}</span>
+        <span className="tx-amt">{amt}</span>
+        <span className="tx-meta">{tx.description ? `${tx.description} · ` : ''}{date}</span>
+      </span>
+      <button type="button" className="icon-btn" data-act="edit-op" aria-label={`${tTx.edit}: ${label}, ${amt}`} onClick={onEdit}><EditIcon /></button>
+      <button type="button" className="icon-btn danger" data-act="del-op" aria-label={`${tTx.delete}: ${label}, ${amt}`} onClick={onDelete}><TrashIcon /></button>
+    </li>
   )
 }
 
-/* ─── Лист редактирования транзакции ─── */
+/* ─── Лист правки операции — по прототипу (editBody); запрос прежний: updateTransaction ─── */
 function EditTxSheet({ tx, onClose, onSuccess }: { tx: PersonTx; onClose: () => void; onSuccess: () => void }) {
   const { lang } = useAppContext()
   const t = translations[lang].debts
-  const [amount, setAmount]   = useState(String(tx.amount))
-  const [desc, setDesc]       = useState(tx.description ?? '')
-  const [date, setDate]       = useState(tx.date.slice(0, 10))
-  const [saving, setSaving]   = useState(false)
-  const [error, setError]     = useState('')
+  const tp = translations[lang].debtsPerson
+  const ts = translations[lang].debtsSheet
+  const [amount, setAmount] = useState(String(tx.amount))
+  const [desc, setDesc] = useState(tx.description ?? '')
+  const [date, setDate] = useState(tx.date.slice(0, 10))
+  const [saving, setSaving] = useState(false)
+  const [amountErr, setAmountErr] = useState(false)
+  const [error, setError] = useState('')
 
   const submit = async () => {
     const val = Number(amount)
-    if (!val || val <= 0) { setError(t.errAmount); return }
-    setSaving(true); setError('')
+    if (!val || val <= 0) { setAmountErr(true); setError(''); document.getElementById('f-eamount')?.focus(); return }
+    setSaving(true); setAmountErr(false); setError('')
     try {
       await updateTransaction(tx.id, {
         amount: val,
@@ -333,76 +248,87 @@ function EditTxSheet({ tx, onClose, onSuccess }: { tx: PersonTx; onClose: () => 
     }
   }
 
-  return (
+  const footer = (
     <>
-      {/* Backdrop */}
-      <div
-        onClick={onClose}
-        style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 200, backdropFilter: 'blur(4px)' }}
-      />
-      {/* Sheet */}
-      <div style={{
-        position: 'fixed', bottom: 0, left: 0, right: 0,
-        background: 'var(--surface)', borderRadius: '24px 24px 0 0',
-        padding: '0 0 env(safe-area-inset-bottom)', zIndex: 201,
-        maxHeight: '90vh', overflowY: 'auto',
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0 4px' }}>
-          <div style={{ width: 36, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)' }} />
-        </div>
-        <div style={{ padding: '8px 20px 24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-            <p style={{ fontSize: 18, fontWeight: 700 }}>{t.editTxTitle}</p>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <path d="M6 6l12 12M6 18L18 6" stroke="rgba(255,255,255,0.5)" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
-            <input
-              type="number" inputMode="decimal" value={amount}
-              onChange={e => setAmount(e.target.value)}
-              autoFocus
-              style={{ flex: 1, padding: '13px 16px', borderRadius: 14, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', fontSize: 22, fontWeight: 700, outline: 'none' }}
-            />
-            <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-3)', paddingRight: 4 }}>{tx.currency}</span>
-          </div>
-          <input
-            value={desc} onChange={e => setDesc(e.target.value)}
-            placeholder={t.descOptional}
-            style={{ width: '100%', padding: '12px 16px', borderRadius: 14, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', fontSize: 14, marginBottom: 12, outline: 'none' }}
-          />
-          <div style={{ marginBottom: 16 }}>
-            <p style={{ fontSize: 12, color: 'var(--text-3)', marginBottom: 6 }}>{t.dueDate.replace('возврата', 'операции')}</p>
-            <input type="date" value={date} onChange={e => setDate(e.target.value)}
-              style={{ width: '100%', boxSizing: 'border-box', padding: '12px 16px', borderRadius: 14, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', fontSize: 14, outline: 'none' }} />
-          </div>
-          {error && <p style={{ color: 'var(--red)', fontSize: 13, marginBottom: 10, textAlign: 'center' }}>{error}</p>}
-          <SaveBtn loading={saving} onClick={submit} />
-        </div>
-      </div>
+      {error && <div className="foot-err" role="alert"><p className="err">{error}</p></div>}
+      <button type="button" className="btn-main" onClick={submit} disabled={saving}>
+        {saving ? t.saving : `✓ ${t.save}`}
+      </button>
     </>
+  )
+
+  return (
+    // пока запись идёт, лист не закрывается, как «Новый долг» и «Частично»
+    <Sheet title={t.editTxTitle} closeLabel={ts.closeSheet} onClose={saving ? () => {} : onClose}
+      footer={footer} initialFocus="f-eamount">
+      <div className="field">
+        <label htmlFor="f-eamount">{t.amountPlaceholder}</label>
+        <div className="with-cur">
+          <input id="f-eamount" className="inp big" type="number" inputMode="decimal" min="0" step="any" value={amount}
+            {...(amountErr ? { 'aria-invalid': true, 'aria-describedby': 'e-eamount' } : {})}
+            onChange={e => { setAmount(e.target.value); setAmountErr(false) }} />
+          <span className="cur-tag">{tx.currency}</span>
+        </div>
+        {amountErr && <p id="e-eamount" className="err" role="alert">{t.errAmount}</p>}
+      </div>
+      <div className="field">
+        <label htmlFor="f-edesc">{t.descOptional}</label>
+        <input id="f-edesc" className="inp" autoComplete="off" value={desc} onChange={e => setDesc(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="f-edate">{tp.opDate}</label>
+        <input id="f-edate" className="inp" type="date" value={date} onChange={e => setDate(e.target.value)} />
+      </div>
+    </Sheet>
+  )
+}
+
+/* ─── Лист отчёта — по прототипу (reportBody, okmsg); запрос прежний: generateDebtReport ─── */
+const REPORT_DONE_CLOSE_MS = 2000
+
+function ReportSheet({ personName, txCount, onClose }: { personName: string; txCount: number; onClose: () => void }) {
+  const { lang } = useAppContext()
+  const tReports = translations[lang].reports
+  const tTx = translations[lang].transactions
+  const ts = translations[lang].debtsSheet
+  const [sending, setSending] = useState(false)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+
+  const send = async () => {
+    setSending(true); setError('')
+    try {
+      await generateDebtReport(personName)
+      setDone(true)
+      setTimeout(onClose, REPORT_DONE_CLOSE_MS)
+    } catch {
+      setError(tReports.errSend)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const footer = done ? <p className="okmsg" role="status">{tReports.sent}</p> : (
+    <>
+      {error && <div className="foot-err" role="alert"><p className="err">{error}</p></div>}
+      <button type="button" className="btn-main" data-act="send-report" onClick={send} disabled={sending}>
+        {sending ? tReports.creating : tReports.createBtn}
+      </button>
+    </>
+  )
+
+  return (
+    <Sheet title={`${tReports.debtReport} ${personName}`} closeLabel={ts.closeSheet}
+      onClose={sending ? () => {} : onClose} footer={footer}>
+      <div className="card">
+        <p><b>👤 {personName}</b></p>
+        <p className="meta">{tTx.txCount(txCount)}</p>
+      </div>
+    </Sheet>
   )
 }
 
 /* ─── Вспомогательные компоненты (прежние, из pages/Debts.tsx) ─── */
-
-function SaveBtn({ loading, onClick, label }: { loading: boolean; onClick: () => void; label?: string }) {
-  const { lang } = useAppContext()
-  const t = translations[lang].debts
-  return (
-    <motion.button whileTap={{ scale: 0.97 }} onClick={onClick} disabled={loading} style={{
-      width: '100%', padding: '16px', borderRadius: 16, border: 'none',
-      background: loading ? 'rgba(91,110,254,0.4)' : 'var(--accent)',
-      color: '#fff', fontSize: 16, fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-    }}>
-      {loading ? <><Spin /> {t.saving}</> : `✓ ${label ?? t.save}`}
-    </motion.button>
-  )
-}
 
 function SectionLabel({ label }: { label: string }) {
   return (
@@ -410,10 +336,6 @@ function SectionLabel({ label }: { label: string }) {
       {label}
     </p>
   )
-}
-
-function Spin() {
-  return <div style={{ width: 18, height: 18, border: '2px solid rgba(255,255,255,0.3)', borderTop: '2px solid #fff', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
 }
 
 function Empty({ icon, text }: { icon: string; text: string }) {
