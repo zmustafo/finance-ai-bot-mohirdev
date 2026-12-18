@@ -33,6 +33,8 @@
 .debts-list .row.they::before { background: var(--green); }
 .debts-list .row.me::before { background: var(--red); }
 .debts-list .row-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 40px 1fr auto; grid-template-areas: "ava name amts" "ava due due"; column-gap: 10px; row-gap: 4px; align-items: center; padding: 12px; background: none; border: 0; text-align: left; min-height: 64px; }
+/* .row обрезает всё снаружи (overflow: hidden ради скругления полосы), поэтому кольцо фокуса строки — внутри кнопки */
+.debts-list .row-main:focus-visible { outline-offset: -2px; border-radius: 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0; }
 .debts-list .ava { grid-area: ava; width: 40px; height: 40px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; background: var(--surface-2); }
 .debts-list .row.they .ava { background: var(--green-bg); }
 .debts-list .row.me .ava { background: var(--red-bg); }
