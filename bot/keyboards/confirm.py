@@ -43,7 +43,7 @@ def credit_list_keyboard(credits: list) -> InlineKeyboardMarkup:
     for c in credits:
         buttons.append([
             InlineKeyboardButton(
-                text=f"🏦 {c.bank_name} | {c.remaining_amount:,.0f} {c.currency}",
+                text=f"🏦 {c.bank_name} | {format_amount(c.remaining_amount, c.currency)}",
                 callback_data=f"credit:view:{c.id}",
             )
         ])
