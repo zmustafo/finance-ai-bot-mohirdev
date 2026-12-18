@@ -113,11 +113,12 @@ Finance AI Bot принимает трату, доход или долг обы�
 <details>
 <summary><b>Через Docker Compose — база и приложение</b></summary>
 
-```bash
-git clone <адрес этого репозитория>
+Строки одинаковы в bash (Linux и Mac) и в Windows PowerShell 5.1 — в нём `cp` означает `Copy-Item`. Перед последней строкой заполните `.env` по комментариям в нём, а в `DATABASE_URL` замените `localhost` на `postgres`: приложение работает внутри compose. Адрес в `git clone` проверен командой `git ls-remote`; строки не запускались — на машине, где проверяли README, нет Docker.
+
+```shell
+git clone https://github.com/zmustafo/finance-ai-bot-mohirdev.git
 cd finance-ai-bot-mohirdev
-cp .env.example .env    # заполните значения по комментариям
-# в DATABASE_URL замените localhost на postgres — приложение работает внутри compose
+cp .env.example .env
 docker compose up --build
 ```
 
@@ -126,16 +127,32 @@ docker compose up --build
 <details>
 <summary><b>Без Docker для приложения — Python и Node на своей машине</b></summary>
 
-Нужны Python 3.12, как в `Dockerfile`, и Node.js 20.19+ или 22.12+ — этого требует Vite 8.
+Нужны Python 3.12, как в `Dockerfile`, и Node.js 20.19+ или 22.12+ — этого требует Vite 8. После первой строки заполните `.env` по комментариям в нём. База — PostgreSQL 16 из `docker compose up -d postgres`; со своей PostgreSQL 16 эту строку пропустите, а адрес базы впишите в `DATABASE_URL`.
+
+Linux и Mac — bash; строки не запускались; в Ubuntu `python3.12 -m venv` требует пакета `python3.12-venv` (сверено с документацией и архивом пакетов Ubuntu):
 
 ```bash
-cp .env.example .env    # заполните значения по комментариям
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+cp .env.example .env
+python3.12 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 cd mini_app && npm ci && npm run build && cd ..
-docker compose up -d postgres      # или своя PostgreSQL 16 — адрес в DATABASE_URL
+docker compose up -d postgres
 python main.py
+```
+
+Windows — PowerShell (Windows PowerShell 5.1). venv здесь не активируется, а npm запускается как `npm.cmd`: так строкам не мешает запрет на запуск скриптов `.ps1`. Строки не запускались:
+
+```powershell
+cp .env.example .env
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+cd mini_app
+npm.cmd ci
+npm.cmd run build
+cd ..
+docker compose up -d postgres
+.venv\Scripts\python main.py
 ```
 
 Пустой `WEBHOOK_URL` — бот получает сообщения через polling, API — на порту `APP_PORT` (8000). `DEBUG=true` включает подробный журнал, вывод SQL и CORS для любого сайта, но вход в API и тогда — только по подписи Telegram; в production — `DEBUG=false` (`.env.example`). В браузере без Telegram у Mini App нет подписи, и API отвечает 401: Mini App смотрят в Telegram через тестового бота, API проверяют тестами (допущение, вопрос 36 в [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md)). На своём компьютере Mini App открывается и в браузере — на вымышленных данных, см. [«Демо-данные»](#демо-данные).
@@ -158,7 +175,7 @@ Mini App можно открыть в обычном браузере на вы�
 - PostgreSQL из apt (Ubuntu): `postgres` есть, но без пароля, а вход по `127.0.0.1` требует пароль — задайте его: `sudo -u postgres psql -c '\password postgres'`;
 - Homebrew: `postgres` нет — главный пользователь базы носит имя вашей учётной записи; добавьте `postgres` с правом создавать базы: `"$(brew --prefix postgresql@16)/bin/createuser" --createdb postgres` — полный путь, потому что Homebrew не кладёт `postgresql@16` в `PATH`.
 
-Linux и Mac — bash; строки не запускались, сверены с документацией Python, npm и PostgreSQL:
+Linux и Mac — bash; строки не запускались, сверены с документацией Python, npm и PostgreSQL; в Ubuntu `python3.12 -m venv` требует пакета `python3.12-venv` (сверено с документацией и архивом пакетов Ubuntu):
 
 ```bash
 python3.12 -m venv .venv
@@ -170,7 +187,7 @@ cd mini_app && npm ci && npm run build && cd ..
 python -m scripts.demo_app
 ```
 
-Windows — PowerShell (Windows PowerShell 5.1, есть в Windows). venv здесь не активируется, а npm запускается как `npm.cmd`: так строкам не мешает запрет на запуск скриптов `.ps1`, и менять его не нужно. Засев, сборка и запуск `demo_app` проверены в PowerShell 5.1 на Windows 11; создание venv, установка зависимостей и `npm.cmd ci` не запускались:
+Windows — PowerShell (Windows PowerShell 5.1, есть в Windows). venv здесь не активируется, а npm запускается как `npm.cmd`: так строкам не мешает запрет на запуск скриптов `.ps1`, и менять его не нужно. Засев, сборка и запуск `demo_app` проверены в PowerShell 5.1 на Windows 11, на Python 3.11 из `.venv` (не 3.12, как в `Dockerfile`) и Node.js 24; создание venv, установка зависимостей и `npm.cmd ci` не запускались:
 
 ```powershell
 py -3.12 -m venv .venv
@@ -184,15 +201,15 @@ cd ..
 .venv\Scripts\python -m scripts.demo_app
 ```
 
-Засев создаёт базу `finance_demo`, если её нет; повторный запуск даёт то же состояние без дублей. `scripts.demo_app` запускает API и Mini App на `127.0.0.1:8000` и печатает адрес — его откройте в браузере.
+Засев создаёт базу `finance_demo`, если её нет; повторный запуск даёт то же состояние без дублей. `scripts.demo_app` запускает API и Mini App на `127.0.0.1:8000` и печатает адрес — его откройте в браузере. Строка «DB_ENCRYPTION_KEY не задан! Генерирую временный ключ…» при засеве и запуске `demo_app` ожидаема: `DEMO_ENV` в `scripts/seed_demo.py` задаёт ключ пустым, и `core/security/field_cipher.py` берёт временный; им шифруются только сообщения чата и бота (`db/models/chat_message.py`, `db/models/bot_message.py`), а в демо-данных их нет.
 
 `scripts/seed_demo.py` пишет долги сервисом долгов, а операции — функцией эндпоинта создания операции; другие базы, кроме `finance_demo` и `finance_test_*` на `127.0.0.1`, адрес с параметрами запроса (`?…`) и адрес, который не разобрать, он не принимает. Если к базе не подключиться, скрипт пишет одной строкой адрес без пароля и что не так: сервер не отвечает — запустите PostgreSQL; пароль не подошёл или пользователя `postgres` нет — задайте пароль в `PGPASSWORD`, для apt и Homebrew — см. выше, для базы из `docker compose` — см. ниже; не хватает прав — если базы `finance_demo` ещё нет, дайте пользователю `postgres` право создавать базы от имени суперпользователя: `ALTER ROLE postgres CREATEDB;`, а если она есть, но создана другим пользователем, удалите её от имени её владельца из другой базы, например `postgres`: `DROP DATABASE finance_demo;` — засев создаст её заново. Эти две команды — SQL для `psql`; они не запускались, сверены с документацией PostgreSQL.
 
 `scripts/demo_app.py` открывает только базу `finance_demo` и только пользователем `postgres`: адрес — из `DEMO_ENV` в `scripts/seed_demo.py`, пароль — из `PGPASSWORD`; другой адрес ему не задать. API он запускает с вымышленными настройками и тестовым токеном бота, как в `tests/conftest.py`; бот не запускается. Вход — initData демо-пользователя, подписанный этим тестовым токеном, в адресе страницы после `#`: параметр `tgWebAppData`, из него initData берёт `telegram-web-app.js`. Адрес действует сутки, потом — запустить скрипт заново.
 
-База из `docker compose up -d postgres` как есть не подходит: в `docker-compose.yml` пользователь `finance_user`, пользователя `postgres` в ней нет, а без него к ней не подключатся ни засев, ни `scripts/demo_app.py`. Чтобы подошла, добавьте в ней пользователя `postgres` с правом создавать базы — команда спросит для него пароль — и этот пароль задайте в `PGPASSWORD`:
+База из `docker compose up -d postgres` как есть не подходит: в `docker-compose.yml` пользователь `finance_user`, пользователя `postgres` в ней нет, а без него к ней не подключатся ни засев, ни `scripts/demo_app.py`. Чтобы подошла, добавьте в ней пользователя `postgres` с правом создавать базы — команда спросит для него пароль — и этот пароль задайте в `PGPASSWORD`. Строка одинакова в bash и в Windows PowerShell 5.1; она не запускалась: на машине, где проверяли README, нет Docker.
 
-```bash
+```shell
 docker compose exec postgres createuser -U finance_user --createdb --pwprompt postgres
 ```
 
@@ -214,10 +231,23 @@ python -m scripts.demo_app --shots
 
 Тесты на pytest — в `tests/`: бот, API и Mini App проверяются на вымышленных данных, платные API подменены, ключи не нужны. Тесты базы, таблицы `debt_links` и сервиса долгов идут на PostgreSQL 16 этого компьютера: сервер `127.0.0.1:5432`, пользователь `postgres`, база `finance_test` — адрес задаёт `tests/conftest.py`, а не `.env`. Свои базы `finance_test_*` тесты создают и удаляют сами, другой хост или имя базы фикстуры не принимают. Каждый тест в docstring говорит, что он защищает. Тесты хуков журнала — в `scripts/`.
 
+`requirements-dev.txt` ставит pytest и пакеты приложения. Linux и Mac — bash; строки не запускались; в Ubuntu `python3.12 -m venv` требует пакета `python3.12-venv` (сверено с документацией и архивом пакетов Ubuntu):
+
 ```bash
-pip install -r requirements-dev.txt    # pytest и пакеты приложения; тесты проверены на Python 3.11
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
 python -m pytest tests
 python -m unittest discover -s scripts
+```
+
+Windows — PowerShell (Windows PowerShell 5.1), venv без активации. Строки pytest и unittest проверены в PowerShell 5.1 на Windows 11, на Python 3.11 из `.venv` (не 3.12, как в `Dockerfile`); создание venv и установка пакетов не запускались:
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest tests
+.venv\Scripts\python -m unittest discover -s scripts
 ```
 
 Без PostgreSQL тесты базы и сервиса падают с ошибкой подключения, остальные проходят.
