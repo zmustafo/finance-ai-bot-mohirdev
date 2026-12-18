@@ -1,14 +1,18 @@
 """Демо-данные (scripts/seed_demo.py): итоги долгов прототипа, повторный запуск без дублей, записи других
-пользователей на месте, отказ для чужой базы и адреса с параметрами запроса, одна понятная строка вместо
-трассировки, когда к базе не подключиться. База — своя finance_test_fresh из tests/conftest.py."""
+пользователей на месте, отказ для чужой базы, адреса с параметрами запроса и адреса, который не разобрать, одна
+понятная строка вместо трассировки, когда к базе не подключиться или не хватает прав, схема при каждом запуске.
+База — своя finance_test_fresh из tests/conftest.py; тест схемы портит свою отдельную базу."""
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
+from conftest import _build, _drop, own_db_url
 from core.services.debts import debt_totals, issue_debt
 from core.utils.tz import today_tashkent
+from db.base import Base
 from db.models import Debt, DebtLink, Transaction, User
 from scripts import seed_demo
 
@@ -124,7 +128,7 @@ class FakePostgresError(Exception):
     (ConnectionRefusedError(), "не отвечает"),
     (FakePostgresError("28P01"), "PGPASSWORD"),
     (FakePostgresError("28000"), "пользователя postgres нет"),
-    (FakePostgresError("42501"), "права создать базу"),
+    (FakePostgresError("42501"), "не хватает прав: создать базу finance_demo или менять в ней таблицы"),
 ])
 def test_access_hint_is_one_line_without_password(error, reason):
     """Нет подключения, пароль, пользователь или права — одна строка: адрес без пароля и что делать."""
@@ -141,3 +145,55 @@ async def test_unreachable_server_gives_one_line(fresh_db_url):
     """Сервер не отвечает — отказ одной строкой, а не трассировка."""
     with pytest.raises(seed_demo.NoAccess, match="не отвечает"):
         await seed_demo.seed(fresh_db_url.set(port=1))
+
+
+@pytest.mark.anyio
+async def test_no_rights_on_tables_of_existing_database_gives_one_line(fresh_db_url, monkeypatch):
+    """Нет прав не только на создание базы, но и на таблицы уже существующей базы, которыми владеет другой
+    пользователь, — та же одна строка. Ошибка 42501 подменена: роли PostgreSQL тест не создаёт."""
+    monkeypatch.setattr(seed_demo, "START_SQL",
+                        ("DO $$ BEGIN RAISE EXCEPTION 'нет прав' USING ERRCODE = '42501'; END $$",))
+
+    with pytest.raises(seed_demo.NoAccess, match="не хватает прав: создать базу .* или менять в ней таблицы"):
+        await seed_demo.seed(fresh_db_url)
+
+
+@pytest.mark.parametrize("url", ["://postgres:secret@127.0.0.1/finance_demo",
+                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:port/finance_demo"])
+def test_unparseable_address_refused_in_one_line_without_password(url, monkeypatch):
+    """Адрес, который не разобрать, — отказ одной строкой до подключения, без пароля из адреса и без трассировки."""
+    monkeypatch.setattr(seed_demo, "create_async_engine", lambda *args, **kwargs: pytest.fail("подключение до отказа"))
+
+    with pytest.raises(SystemExit) as stop:
+        seed_demo.main(["--url", url])
+
+    message = str(stop.value.code)
+    assert "не разобрать" in message and "secret" not in message and "\n" not in message
+
+
+@pytest.mark.anyio
+async def test_existing_database_without_part_of_schema_is_repaired():
+    """База уже есть, но без колонки, которую добавляет START_SQL, — прерванный первый запуск или колонка, появившаяся
+    после засева: засев проходит и возвращает её, потому что схему выполняет при каждом запуске, как старт API.
+    База — своя finance_test_seed_schema, а не общая finance_test_fresh: тест её портит."""
+    name = "finance_test_seed_schema"
+
+    async def without_column(conn) -> None:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("ALTER TABLE users DROP COLUMN onboarding_done"))
+
+    await _build(name, without_column)
+    try:
+        report = await seed_demo.seed(own_db_url(name))
+
+        engine = create_async_engine(own_db_url(name), poolclass=NullPool)
+        try:
+            async with engine.connect() as conn:
+                column = await conn.scalar(text("SELECT 1 FROM information_schema.columns "
+                                                "WHERE table_name = 'users' AND column_name = 'onboarding_done'"))
+        finally:
+            await engine.dispose()
+        assert column == 1
+        assert "Мне должны: 1 700 000 UZS, 100 USD." in report
+    finally:
+        await _drop(name)

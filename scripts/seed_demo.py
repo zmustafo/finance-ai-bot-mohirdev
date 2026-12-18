@@ -32,7 +32,7 @@ for _key, _value in DEMO_ENV.items():
 from sqlalchemy import delete, or_, select, text  # noqa: E402
 from asyncpg import InterfaceError, PostgresError  # noqa: E402
 from sqlalchemy.engine import URL, make_url  # noqa: E402
-from sqlalchemy.exc import DBAPIError  # noqa: E402
+from sqlalchemy.exc import ArgumentError, DBAPIError  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 from sqlalchemy.pool import NullPool  # noqa: E402
 
@@ -94,8 +94,13 @@ class NoAccess(RuntimeError):
 
 def demo_url(url) -> URL:
     """Адрес своей базы для демо-данных; отказ для другого хоста или имени — как проверка в tests/conftest.py —
-    и для адреса с параметрами запроса: подключение должно идти туда, куда указывают хост и имя базы."""
-    url = make_url(url)
+    и для адреса с параметрами запроса: подключение должно идти туда, куда указывают хост и имя базы. Адрес, который
+    не разобрать, — тоже отказ, и в строке отказа нет адреса: в нём может быть пароль."""
+    try:
+        url = make_url(url)
+    except (ArgumentError, ValueError):
+        raise Refused("адрес базы не разобрать — нужен вида "
+                      "postgresql+asyncpg://postgres@127.0.0.1:5432/finance_demo") from None
     if url.query:
         raise Refused("демо-данные — только по адресу без параметров запроса (?…)")
     if url.host != "127.0.0.1":
@@ -131,7 +136,8 @@ async def _prepare_database(url: URL) -> None:
 ACCESS_PROBLEMS = {
     "28P01": "пароль не подошёл или пользователя {user} нет — пароль задай в PGPASSWORD",
     "28000": "пользователя {user} нет или вход ему закрыт",
-    "42501": "у пользователя {user} нет права создать базу {database}",
+    "42501": "у пользователя {user} не хватает прав: создать базу {database} или менять в ней таблицы "
+             "другого владельца",
 }
 
 
