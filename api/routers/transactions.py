@@ -9,8 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.deps import get_db, get_owner_id
-from api.routers.debts import _service
+from api.deps import call_debt_service, get_db, get_owner_id
 from core.services import debts as debt_service
 from db.models import DebtLink
 from db.models.transaction import Transaction as TxModel
@@ -177,7 +176,7 @@ async def delete_transaction(
     if await db.scalar(linked):
         # действующая операция пользователя со связями — через сервис: долги пересчитываются (F19); остальное,
         # и чужой или снятый номер, — как раньше {"deleted": false} (договор API, 4.4); PUT — пока без сервиса
-        await _service(debt_service.delete_operation, db, user_id=user_id, transaction_id=tx_id)
+        await call_debt_service(debt_service.delete_operation, db, user_id=user_id, transaction_id=tx_id)
         return {"deleted": True}
     repo = TransactionRepository(db)
     deleted = await repo.delete(tx_id, user_id)

@@ -6,7 +6,7 @@ import pytest
 
 from api import main as api_main
 from api.deps import get_owner_id
-from test_debt_service import USER, add_old_debt, assert_one_truth, database, fetch
+from test_debt_service import USER, add_old_debt, assert_one_truth, database, fetch, statements
 
 DEBTS = "SELECT id, direction, person_name, amount, paid_amount, currency, status, is_active FROM debts ORDER BY id"
 
@@ -59,11 +59,15 @@ async def test_add_tx_issue_and_return_go_through_service(client, fresh_engine, 
 
 @pytest.mark.anyio
 async def test_add_tx_date_is_kept(client, fresh_engine):
-    """Защищает: дата из запроса не теряется молча — у операции та дата, что прислали."""
-    issued = await ok(await add_tx(client, "give", 1000, date="2026-12-01T10:30:00"))
+    """Защищает: дата из запроса не теряется молча — у операции выдачи и возврата та дата, что прислали; дата
+    пишется сервисом вместе с операцией, без второй записи (UPDATE) операции."""
+    with statements(fresh_engine) as sent:
+        issued = await ok(await add_tx(client, "give", 1000, date="2026-12-01T10:30:00"))
+        returned = await ok(await add_tx(client, "receive_return", 400, date="2026-12-02T09:00:00"))
 
-    assert await fetch(fresh_engine, f"SELECT date::text FROM transactions WHERE id = {issued['id']}") == [
-        ("2026-12-01 10:30:00",)]
+    assert await fetch(fresh_engine, f"SELECT id, date::text FROM transactions ORDER BY id") == [
+        (issued["id"], "2026-12-01 10:30:00"), (returned["id"], "2026-12-02 09:00:00")]
+    assert [sql for sql in sent if sql.lstrip().upper().startswith("UPDATE TRANSACTIONS")] == []
     await assert_one_truth(fresh_engine)
 
 
@@ -97,7 +101,6 @@ async def test_amount_with_cents_is_kept(client, fresh_engine):
 
 
 @pytest.mark.anyio
-@pytest.mark.xfail(strict=True, reason="сервис принимает возврат только в UZS, USD, RUB — старый долг в EUR не вернуть")
 async def test_return_of_old_eur_debt(client, scenario_sessions, fresh_engine):
     """Защищает: старый долг в валюте не из списка можно вернуть (договор API, раздел «Долги»)."""
     await add_old_debt(scenario_sessions, "EUR", Decimal("500"))
@@ -133,6 +136,39 @@ async def test_return_in_uzs_of_usd_only_debt_is_409(client, fresh_engine):
     assert response.status_code == 409, response.text
     assert "UZS" in response.json()["detail"]
     assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("person_name, currency, text", [
+    ("Сардор", "UZS", "Возврат больше остатка: осталось 0.00 UZS"),
+    ("Сардор", "RUB", "Возврат больше остатка: осталось 0.00 RUB"),
+    ("Камола", "USD", "Возврат больше остатка: осталось 0.00 USD"),
+    ("Сардор", "GBP", "Валюта — одна из UZS, USD, RUB"),
+])
+async def test_return_in_currency_without_debt_is_409_with_service_text(client, fresh_engine, person_name, currency,
+                                                                        text):
+    """Защищает: возврат в валюте, где у человека нет долга, — 409 с текстом сервиса: по коду из списка —
+    «осталось 0.00», по коду не из списка — список валют; в базе ничего не меняется."""
+    await ok(await add_tx(client, "give", 100, "USD"))
+    before = await database(fresh_engine)
+
+    response = await add_tx(client, "receive_return", 50, currency, person_name=person_name)
+
+    assert (response.status_code, response.json()["detail"]) == (409, text), response.text
+    assert await database(fresh_engine) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-Infinity"])
+async def test_add_tx_not_a_number_amount_is_422(client, fresh_engine, amount):
+    """Защищает: сумма NaN или бесконечность в теле — 422 со списком ошибок, а не 500 при записи ответа."""
+    body = f'{{"person_name": "Сардор", "action": "give", "currency": "UZS", "amount": {amount}}}'
+
+    response = await client.post("/api/debts/add_tx", content=body, headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 422, response.text
+    assert all({"type", "loc", "msg"} <= set(error) for error in response.json()["detail"])
+    assert await database(fresh_engine) == {"debts": [], "transactions": [], "debt_links": []}
 
 
 @pytest.mark.anyio
@@ -227,7 +263,6 @@ async def test_close_person_in_old_currency_reaches_service(client, fresh_engine
 
 
 @pytest.mark.anyio
-@pytest.mark.xfail(strict=True, reason="сервис закрывает долги только в UZS, USD, RUB — старый долг в EUR не закрыть")
 async def test_close_person_of_old_eur_debt(client, scenario_sessions, fresh_engine):
     """Защищает: «Закрыть» старый долг в валюте не из списка (договор API, раздел «Долги»)."""
     await add_old_debt(scenario_sessions, "EUR", Decimal("500"))
