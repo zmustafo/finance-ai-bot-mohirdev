@@ -160,7 +160,8 @@ async def test_no_rights_on_tables_of_existing_database_gives_one_line(fresh_db_
 
 
 @pytest.mark.parametrize("url", ["://postgres:secret@127.0.0.1/finance_demo",
-                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:port/finance_demo"])
+                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:port/finance_demo",
+                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:99999/finance_demo"])
 def test_unparseable_address_refused_in_one_line_without_password(url, monkeypatch):
     """Адрес, который не разобрать, — отказ одной строкой до подключения, без пароля из адреса и без трассировки."""
     monkeypatch.setattr(seed_demo, "create_async_engine", lambda *args, **kwargs: pytest.fail("подключение до отказа"))
@@ -205,8 +206,10 @@ async def test_existing_database_without_part_of_schema_is_repaired():
     ("abc@127.0.0.1/def＠ghi", "только в базе finance_demo или finance_test_*"),
 ])
 def test_refusal_names_what_is_allowed_without_password_pieces(password, allowed):
-    """Пароль с @, ＠ и / без кодирования ломает адрес: его куски попадают в хост (первый случай) или в имя базы
-    (второй). Отказ говорит, что разрешено, и не повторяет частей адреса — ни одного куска пароля."""
+    """Адрес ломает только обычный @ (U+0040): разбор берёт пароль до первого @, а остаток относит к хосту
+    и имени базы. Знак / адрес не ломает, а решает, какая часть остатка уйдёт в хост, а какая — в имя базы: отказ
+    в первом случае — по хосту, во втором — по имени базы. Полноширинный ＠ (U+FF20) не ломает ничего — здесь он
+    только режет пароль на куски. Отказ говорит, что разрешено, и не повторяет частей адреса — ни одного куска пароля."""
     url = f"postgresql+asyncpg://postgres:{password}@127.0.0.1:5432/finance_demo"
 
     with pytest.raises(seed_demo.Refused) as refused:
