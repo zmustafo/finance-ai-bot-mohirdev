@@ -37,7 +37,8 @@ const PlusIcon = () => (
   </svg>
 )
 
-export default function List({ onSelect }: { onSelect: (name: string) => void }) {
+// reloadKey — от корня (pages/Debts.tsx): после «Отменить» список загружается заново
+export default function List({ onSelect, reloadKey = 0 }: { onSelect: (name: string) => void; reloadKey?: number }) {
   const { lang } = useAppContext()
   const t = translations[lang].debtsList
   const td = translations[lang].debts
@@ -61,7 +62,7 @@ export default function List({ onSelect }: { onSelect: (name: string) => void })
       })
       .catch(() => { if (alive) setStatus({ kind: 'error' }) })
     return () => { alive = false }
-  }, [attempt])
+  }, [attempt, reloadKey])
 
   const retry = () => { setStatus({ kind: 'loading' }); setAttempt(a => a + 1) }
   const persons = status.kind === 'ready' ? status.data.persons : []

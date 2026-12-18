@@ -78,6 +78,11 @@
 .debts-person .back { min-height: 44px; padding: 8px 12px 8px 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border-2); display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; flex: none; }
 .debts-person .btn { min-height: 44px; min-width: 44px; padding: 8px 14px; border-radius: var(--radius-md); border: 1px solid transparent; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .debts-person .btn-2 { background: var(--surface-2); color: var(--text); border-color: var(--border-2); }
+.debts-person .btn-main { background: var(--accent); color: var(--ink); }  /* «Закрыть» в карточке остатка — .bal .btn-main прототипа */
+.debts-person .btn:disabled { opacity: .6; cursor: default; }
+/* отказ «Закрыть» внизу карточки остатка — как .err листов (components/sheet.css) */
+.debts-person .bal-err .err { font-size: 14px; font-weight: 600; margin-top: 8px; }
+.debts-person .bal-err .err:first-child::before { content: '⚠ '; }
 .debts-person .bal { display: flex; margin: 0 16px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .debts-person .bal::before { content: ''; width: 4px; flex: none; background: var(--border-2); }
 .debts-person .bal.they::before { background: var(--green); }

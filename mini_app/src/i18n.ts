@@ -289,6 +289,11 @@ export const translations = {
       tooMuch: (s: string) => `Больше остатка (${s}). Вернули всё — нажмите «Закрыть»`,
       gaveBtn: 'Я дал в долг', tookBtn: 'Я взял в долг',
       delPerson: 'Удалить человека', opDate: 'Дата операции',
+      close: 'Закрыть',
+      closeAria: (s: string) => `Закрыть: долг возвращён полностью, ${s}`,
+      closed: (s: string) => `Долг закрыт: ${s}`,
+      undo: 'Отменить',
+      undoGone: 'Запись уже удалена',  // своего текста в прототипе нет
     },
   },
   uz: {
@@ -600,6 +605,11 @@ export const translations = {
       tooMuch: (s: string) => `Qoldiqdan ko'p (${s}). Hammasi qaytarilgan bo'lsa — «Yopish»ni bosing`,
       gaveBtn: 'Qarz berdim', tookBtn: 'Qarz oldim',
       delPerson: "Shaxsni o'chirish", opDate: 'Operatsiya sanasi',
+      close: 'Yopish',
+      closeAria: (s: string) => `Yopish: qarz to'liq qaytarildi, ${s}`,
+      closed: (s: string) => `Qarz yopildi: ${s}`,
+      undo: 'Bekor qilish',
+      undoGone: "Yozuv allaqachon o'chirilgan",  // своего текста в прототипе нет
     },
   },
 }

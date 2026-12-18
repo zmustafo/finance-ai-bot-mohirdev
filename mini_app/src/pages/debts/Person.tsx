@@ -3,7 +3,7 @@ import { haptic } from '../../utils/haptic'
 import { ListSkeleton } from '../../components/Skeleton'
 import DueBadge from '../../components/DueBadge'
 import Sheet from '../../components/Sheet'
-import { getPersonDetail, deleteTransaction, updateTransaction, deletePerson, generateDebtReport } from '../../api/client'
+import { getPersonDetail, deleteTransaction, updateTransaction, deletePerson, generateDebtReport, closePersonDebts } from '../../api/client'
 import { useAppContext } from '../../App'
 import { translations } from '../../i18n'
 import type { PersonDetailData, PersonTx } from '../../types'
@@ -38,7 +38,14 @@ const EditIcon = () => (
   </svg>
 )
 
-export default function Person({ personName, onBack }: { personName: string; onBack: () => void }) {
+type Closed = { id: number; amount: number; currency: string }
+
+export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: {
+  personName: string
+  onBack: () => void
+  onClosed?: (res: Closed) => void  // ответ «Закрыть» — корню (pages/Debts.tsx): он держит «Отменить» 6 секунд
+  reloadKey?: number                // растёт у корня после «Отменить» — карточка загружается заново
+}) {
   const { lang } = useAppContext()
   const t = translations[lang].debts
   const tp = translations[lang].debtsPerson
@@ -50,6 +57,9 @@ export default function Person({ personName, onBack }: { personName: string; onB
   const [editTx, setEditTx] = useState<PersonTx | null>(null)
   const [deletingPerson, setDeletingPerson] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
+  const [closeErr, setCloseErr] = useState<{ key: string; text: string; detail?: string } | null>(null)
+  const ts = translations[lang].debtsSheet
   const tReports = translations[lang].reports
 
   const load = useCallback((silent = false) => {
@@ -57,7 +67,8 @@ export default function Person({ personName, onBack }: { personName: string; onB
     getPersonDetail(personName).then(setData).finally(() => setLoading(false))
   }, [personName])
 
-  useEffect(() => { load() }, [load])
+  // первая загрузка — с заглушками (loading с начала true), повторные по reloadKey — без них
+  useEffect(() => { load(true) }, [load, reloadKey])
 
   const hasTx = (data?.transactions.length ?? 0) > 0
   // пары направление–валюта с остатком > 0; старый сервер остатков не отдаёт — тогда карточек нет
@@ -75,6 +86,28 @@ export default function Person({ personName, onBack }: { personName: string; onB
       await deletePerson(personName)
       onBack()
     } catch { /* ignore */ } finally { setDeletingPerson(false) }
+  }
+
+  // без вопроса «вы уверены?» (ответ владельца, docs/design/README.md); сумму считает сервер, число — из ответа
+  const handleClose = async (dir: Dir, cur: string) => {
+    if (closing) return
+    const key = `${dir}-${cur}`
+    setClosing(true); setCloseErr(null)
+    try {
+      const res: Closed = await closePersonDebts(personName, dir, cur)
+      haptic.success()
+      onClosed?.(res)
+      load(true)
+    } catch (ex: unknown) {
+      haptic.error()
+      const r = (ex as { response?: { status?: number; data?: { detail?: unknown } } })?.response
+      const detail = r?.data?.detail
+      // 409 — правило сервиса: строка словаря и текст сервиса как есть; карточка не меняется
+      setCloseErr(r ? { key, text: ts.errRefused, detail: r.status === 409 && typeof detail === 'string' ? detail : undefined }
+        : { key, text: t.errConn })
+    } finally {
+      setClosing(false)
+    }
   }
 
   const handleDeleteTx = async (id: number) => {
@@ -130,11 +163,18 @@ export default function Person({ personName, onBack }: { personName: string; onB
                 <p className="bal-amt">{SIGN[dir]}{fmtAmount(rest)} <span className="cur">{cur}</span></p>
               </div>
               {due && <p className="bal-due"><DueBadge due={due} /></p>}
-              {/* «Закрыть» — шаг B4 */}
               <div className="bal-act">
                 <button type="button" className="btn btn-2" aria-label={tp.partialAria(sum)}
                   onClick={() => setPartial({ dir, cur, rest })}>{tp.partial}</button>
+                <button type="button" className="btn btn-main" data-act="close-debt" aria-label={tp.closeAria(sum)}
+                  onClick={() => handleClose(dir, cur)} disabled={closing}>✓ {tp.close}</button>
               </div>
+              {closeErr?.key === `${dir}-${cur}` && (
+                <div className="bal-err" role="alert">
+                  <p className="err">{closeErr.text}</p>
+                  {closeErr.detail && <p className="err">{closeErr.detail}</p>}
+                </div>
+              )}
             </div>
           </div>
         )

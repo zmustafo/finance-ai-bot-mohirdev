@@ -89,6 +89,11 @@ export const addDebtTx = (body: {
 export const payDebt = (id: number, amount?: number, personName?: string) =>
   api.post(`/debts/${id}/pay`, { amount: amount ?? null, person_name: personName ?? null }).then(r => r.data)
 
+// «Закрыть» весь остаток пары одной операцией возврата; сумму считает сервер. «Отменить» — deleteTransaction(id)
+export const closePersonDebts = (name: string, direction: 'i_owe' | 'they_owe', currency: string) =>
+  api.post(`/debts/persons/${encodeURIComponent(name)}/close`, { direction, currency })
+    .then(r => r.data as { id: number; amount: number; currency: string })
+
 export const deleteDebt = (id: number) =>
   api.delete(`/debts/${id}`).then(r => r.data)
 
