@@ -2,7 +2,7 @@
 
 <p align="center">
   Telegram-бот для учёта личных финансов: траты, доходы и долги — текстом или голосом, на русском или узбекском.<br>
-  <sub>Версия 0.11.5 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
+  <sub>Версия 0.11.6 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
 </p>
 
 <p align="center"><a href="https://zmustafo.github.io/finance-ai-bot-mohirdev/"><b>Живая ссылка: прототип «Долгов»</b></a> · <a href="#пилот-долги">Пилот «Долги»</a> · <a href="#часть-2-для-инженеров">Для инженеров</a> · <a href="docs/PRD.md">PRD</a></p>
@@ -15,7 +15,7 @@
 - **Решения** — [docs/decisions.md](docs/decisions.md): 87 записей в формате Why / Rejected / Revisit when, новые сверху.
 - **Этапы** — [docs/STAGES.md](docs/STAGES.md): этапы 0, 1а и 1б приняты, этапы 2–4 — после сдачи.
 - **Выпуски** — [CHANGELOG.md](CHANGELOG.md) и [метки](https://github.com/zmustafo/finance-ai-bot-mohirdev/tags) `vX.Y.Z` с аннотацией, по одной на выпуск.
-- **Журнал работы с ИИ** — [ai-log/raw/](ai-log/raw/): точные промпты, их пишет хук; [ai-log/sessions/](ai-log/sessions/): оценки по рубрике; [PROGRESS.md](ai-log/PROGRESS.md): 28 промптов, средний балл 5.0 из 5; [LEARNING.md](ai-log/LEARNING.md): решения, объяснённые разработчику; [COSTS.md](ai-log/COSTS.md): время и расходы.
+- **Журнал работы с ИИ** — [ai-log/raw/](ai-log/raw/): точные промпты, их пишет хук; [ai-log/sessions/](ai-log/sessions/): оценки по рубрике; [PROGRESS.md](ai-log/PROGRESS.md): 29 промптов, средний балл 5.0 из 5; [LEARNING.md](ai-log/LEARNING.md): решения, объяснённые разработчику; [COSTS.md](ai-log/COSTS.md): время и расходы.
 - **Ошибки и правила** — [docs/lessons.md](docs/lessons.md): что исправили и правило, чтобы не повторить.
 - **Дизайн** — [docs/design/](docs/design/README.md): прототип экрана «Долги», его описание и десять снимков.
 
@@ -252,7 +252,7 @@ py -3.12 -m venv .venv
 
 Без PostgreSQL тесты базы и сервиса падают с ошибкой подключения, остальные проходят.
 
-Последний прогон — 18.12.2026, в PowerShell 5.1 на Windows 11, Python 3.11: `pytest` — 226 passed, `unittest` — 58 tests OK.
+Последний прогон — 19.12.2026, в PowerShell 5.1 на Windows 11, Python 3.11: `pytest` — 227 passed, `unittest` — 58 tests OK.
 
 ## Перенос старых записей — для владельца
 
