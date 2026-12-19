@@ -72,9 +72,12 @@ def test_model_name_only_in_settings():
 
 
 def test_empty_model_name_stops_start(monkeypatch):
-    """Пустое AI_MODEL= в окружении или пустое имя в коде — ошибка проверки настроек, а не вызов модели без имени."""
-    with pytest.raises(ValidationError, match="ai_model"):
-        Settings(ai_model="")
-    monkeypatch.setenv("AI_MODEL", "")
-    with pytest.raises(ValidationError, match="ai_model"):
-        Settings()
+    """Пустое AI_MODEL= в окружении или пустое имя в коде — ошибка проверки настроек, а не вызов модели без имени;
+    имя из одних пробелов — тоже пустое: пробелы по краям обрезаются."""
+    for empty in ("", "   "):
+        with pytest.raises(ValidationError, match="ai_model"):
+            Settings(ai_model=empty)
+        monkeypatch.setenv("AI_MODEL", empty)
+        with pytest.raises(ValidationError, match="ai_model"):
+            Settings()
+    assert Settings(ai_model=" claude-test ").ai_model == "claude-test"
