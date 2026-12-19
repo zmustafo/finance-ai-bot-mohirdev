@@ -1,7 +1,7 @@
 """Сценарии пилота С1–С5 (docs/PRD.md, раздел 4) на нынешнем коде каналов: API Mini App и обработчики бота
 пишут и читают настоящую тестовую базу; подменены только проверка initData, распознавание речи и ИИ-разбор.
 
-Красный сценарий помечен xfail(strict=True) с номером и причиной: шаг этапа 2, который его чинит, снимает
+Красный сценарий помечен xfail(strict=True) с номером и причиной: шаг, который его чинит, снимает
 пометку. Замер «сейчас» — docs/metric-before.md. Итоги всех экранов приводятся к одному виду:
 {"they_owe": {валюта: сумма}, "i_owe": {валюта: сумма}}.
 """
@@ -170,7 +170,8 @@ async def test_c1_give_200000_to_new_person(api):
         {"вкладка": expected, "главная": expected, "месяц на главной": month_before}
 
 
-@pytest.mark.xfail(strict=True, reason="С2: главная и бот складывают доллары с сумами")
+@pytest.mark.xfail(strict=True, reason="С2: главная показывает долги только в UZS (they_owe_me, i_owe), доллары — "
+                                       "только в debts.by_currency; ждёт главной по валютам на экране")
 async def test_c2_take_50_usd(api, bot_db, monkeypatch):
     """С2: взять в долг 50 $ — итог в долларах отдельно, итог в сумах прежний; 12.50 USD — без округления.
     У Mini App и бота здесь разные пользователи: проверяем валюты, а видимость между каналами — С4 и С5."""
@@ -188,7 +189,8 @@ async def test_c2_take_50_usd(api, bot_db, monkeypatch):
          "главная": mini_app, "бот, /debts": totals({}, {"UZS": 100_000, "USD": 50})}
 
 
-@pytest.mark.xfail(strict=True, reason="С3: возврат текстом записан доходом, долг не уменьшился")
+@pytest.mark.xfail(strict=True, reason="С3: ИИ-разбор пишет «Азиз вернул 50 000» доходом, долг не уменьшается; "
+                                       "тип «возврат долга» — в бэклоге, не в 0.12.0")
 async def test_c3_partial_return_by_text(api, bot_db, monkeypatch):
     """С3: Азиз должен 200 000 сум и вернул 50 000 — сообщение и «✅ Записать»; остаток 150 000 в боте,
     на вкладке и на главной, доход месяца прежний."""
@@ -219,7 +221,8 @@ async def test_c4_voice_debt_visible_in_mini_app(api, bot_db, monkeypatch):
         {"вкладка, Жасур": expected, "вкладка": expected, "бот, /debts": expected}
 
 
-@pytest.mark.xfail(strict=True, reason="С5: бот, вкладка и главная показывают три разных итога")
+@pytest.mark.xfail(strict=True, reason="С5: бот и вкладка сходятся, главная показывает долги только в UZS "
+                                       "(they_owe_me, i_owe); ждёт главной по валютам на экране")
 async def test_c5_same_totals_everywhere(api, bot_db, monkeypatch):
     """С5: долги в UZS и USD в обе стороны, часть возвращена, один закрыт; пишут Mini App и бот. Бот (/debts),
     вкладка и главная показывают одни итоги — сумму остатков открытых долгов, валюты не складываются."""
