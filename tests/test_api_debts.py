@@ -112,7 +112,7 @@ async def test_return_of_old_eur_debt(client, scenario_sessions, fresh_engine):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("person_name, amount, text", [("Сардор", 100_001, "Возврат больше остатка"),
-                                                       ("Камола", 1, "Возврат больше остатка")])
+                                                       ("Камола", 1, "Возвращать нечего")])
 async def test_return_above_remainder_or_without_debt_is_409_and_nothing_changes(client, fresh_engine,
                                                                                  person_name, amount, text):
     """Защищает: возврат больше остатка и без долга — 409 с текстом сервиса, в базе ничего не меняется."""
@@ -140,15 +140,15 @@ async def test_return_in_uzs_of_usd_only_debt_is_409(client, fresh_engine):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("person_name, currency, text", [
-    ("Сардор", "UZS", "Возврат больше остатка: осталось 0.00 UZS"),
-    ("Сардор", "RUB", "Возврат больше остатка: осталось 0.00 RUB"),
-    ("Камола", "USD", "Возврат больше остатка: осталось 0.00 USD"),
+    ("Сардор", "UZS", "Возвращать нечего: вам не должны в UZS"),
+    ("Сардор", "RUB", "Возвращать нечего: вам не должны в RUB"),
+    ("Камола", "USD", "Возвращать нечего: вам не должны в USD"),
     ("Сардор", "GBP", "Валюта — одна из UZS, USD, RUB"),
 ])
 async def test_return_in_currency_without_debt_is_409_with_service_text(client, fresh_engine, person_name, currency,
                                                                         text):
     """Защищает: возврат в валюте, где у человека нет долга, — 409 с текстом сервиса: по коду из списка —
-    «осталось 0.00», по коду не из списка — список валют; в базе ничего не меняется."""
+    «Возвращать нечего», по коду не из списка — список валют; в базе ничего не меняется."""
     await ok(await add_tx(client, "give", 100, "USD"))
     before = await database(fresh_engine)
 
