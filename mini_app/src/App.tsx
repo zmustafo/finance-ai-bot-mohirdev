@@ -1,6 +1,6 @@
 import React, { useEffect, useState, createContext, useContext } from 'react'
 import { haptic } from './utils/haptic'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion'
 import Dashboard from './pages/Dashboard'
 import Debts from './pages/Debts'
 import Transactions from './pages/Transactions'
@@ -70,6 +70,9 @@ const Icons: Record<Tab, (a: boolean, theme: string) => React.ReactElement> = {
 }
 
 const TAB_IDS: Tab[] = ['dashboard', 'debts', 'transactions', 'chat']
+// кнопка «＋» главной: отступ от низа экрана и размер, px
+const FAB_BOTTOM = 80
+const FAB_SIZE = 52
 
 const pageVariants = {
   initial: { opacity: 0, y: 12 },
@@ -238,11 +241,14 @@ export default function App() {
 
   return (
     <AppContext.Provider value={{ refreshKey, triggerRefresh, lang, setLang, theme, setTheme }}>
+      {/* prefers-reduced-motion: анимации framer-motion (вкладки, полоска меню, экраны долгов) без движения */}
+      <MotionConfig reducedMotion="user">
       <AnimatePresence>
         {showSplash && <SplashScreen key="splash" onDone={handleSplashDone} lang={lang} />}
       </AnimatePresence>
       {!showSplash && showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
-      <div style={{ minHeight: '100vh', background: 'var(--bg)', paddingBottom: tab === 'chat' ? 0 : 72 }}>
+      {/* на главной поверх страницы — кнопка «＋»: снизу место под неё, при прокрутке до конца последний блок выше кнопки */}
+      <div style={{ minHeight: '100vh', background: 'var(--bg)', paddingBottom: tab === 'chat' ? 0 : tab === 'dashboard' ? FAB_BOTTOM + FAB_SIZE : 72 }}>
 
         <AnimatePresence mode="wait">
           <motion.div key={tab} variants={pageVariants} initial="initial" animate="animate" exit="exit">
@@ -256,8 +262,8 @@ export default function App() {
             whileTap={{ scale: 0.9 }}
             onClick={() => setAddOpen(true)}
             style={{
-              position: 'fixed', bottom: 80, right: 20,
-              width: 52, height: 52, borderRadius: '50%',
+              position: 'fixed', bottom: FAB_BOTTOM, right: 20,
+              width: FAB_SIZE, height: FAB_SIZE, borderRadius: '50%',
               background: 'linear-gradient(135deg, #5B6EFE, #7C8FFE)',
               border: 'none', cursor: 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -296,7 +302,8 @@ export default function App() {
                   <motion.div
                     layoutId="nav-indicator"
                     style={{
-                      position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
+                      // по центру без transform: layoutId framer-motion перезаписывает transform, и полоска съезжала вправо
+                      position: 'absolute', top: 0, left: 0, right: 0, margin: '0 auto',
                       width: 32, height: 2, background: 'var(--accent)',
                       borderRadius: '0 0 2px 2px',
                     }}
@@ -323,6 +330,7 @@ export default function App() {
           onSuccess={() => { setAddOpen(false); triggerRefresh() }}
         />
       </div>
+      </MotionConfig>
     </AppContext.Provider>
   )
 }

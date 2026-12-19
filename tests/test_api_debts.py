@@ -16,6 +16,8 @@ from db.models import Debt, DebtLink, Transaction
 from test_debt_service import USER, add_old_debt, assert_one_truth, database, fetch, statements
 
 DEBTS = "SELECT id, direction, person_name, amount, paid_amount, currency, status, is_active FROM debts ORDER BY id"
+# 404 по договору API (раздел 2): одна строка на «нет долга», «чужой» и «уже снят»
+CONTRACT_404 = (404, {"detail": "Долг не найден"})
 
 
 @pytest.fixture
@@ -23,6 +25,10 @@ async def client(api):
     """Клиент API от имени USER из tests/test_debt_service.py: его старые долги пишет add_old_debt."""
     api_main.app.dependency_overrides[get_owner_id] = lambda: USER
     return api
+
+
+def answer(response) -> tuple:
+    return response.status_code, response.json()
 
 
 async def ok(response) -> dict:
@@ -233,7 +239,7 @@ async def test_close_person_writes_one_operation_and_its_delete_restores_remaind
 @pytest.mark.anyio
 async def test_delete_debt_and_person(client, fresh_engine):
     """Защищает: удаление долга без возвратов скрывает его и выдачу; с возвратом — 409; нет долга — 404 в pay
-    и DELETE; человека с операциями не удалить — 409; пустого — можно."""
+    и DELETE со строкой договора «Долг не найден»; человека с операциями не удалить — 409; пустого — можно."""
     empty = await create(client, 100)
     repaid = await create(client, 100, currency="USD")
     await ok(await client.post(f"/api/debts/{repaid['id']}/pay", json={"amount": 1}))
@@ -242,13 +248,14 @@ async def test_delete_debt_and_person(client, fresh_engine):
 
     assert (await client.delete(f"/api/debts/{repaid['id']}")).status_code == 409
     assert (await client.delete("/api/debts/persons/Сардор")).status_code == 409
-    assert (await client.delete("/api/debts/999999")).status_code == 404
-    assert (await client.post("/api/debts/999999/pay", json={})).status_code == 404
+    assert answer(await client.delete("/api/debts/999999")) == CONTRACT_404
+    assert answer(await client.post("/api/debts/999999/pay", json={})) == CONTRACT_404
+    assert answer(await client.post("/api/debts/999999/pay", json={"amount": 1})) == CONTRACT_404
     assert await database(fresh_engine) == before
 
     assert await ok(await client.delete(f"/api/debts/{empty['id']}")) == {"deleted": True}
     assert await ok(await client.delete("/api/debts/persons/Камола")) == {"deleted": True}
-    assert (await client.delete(f"/api/debts/{empty['id']}")).status_code == 404
+    assert answer(await client.delete(f"/api/debts/{empty['id']}")) == CONTRACT_404
     assert await fetch(fresh_engine, "SELECT is_active FROM transactions WHERE amount = 100 AND currency = 'UZS'") \
         == [(False,)]
     await assert_one_truth(fresh_engine)

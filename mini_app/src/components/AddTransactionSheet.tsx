@@ -142,7 +142,9 @@ export default function AddTransactionSheet({ open, onClose, onSuccess, editTx }
       haptic.success(); reset(); onSuccess()
     } catch (e: any) {
       haptic.error()
-      const msg = e?.response?.data?.detail || e?.message || t.errConn
+      // 404 правки — операцию уже удалили: строка словаря, а не «Долг не найден» договора API — трата могла не быть долгом
+      const msg = editTx && e?.response?.status === 404 ? translations[lang].debtsPerson.undoGone
+        : e?.response?.data?.detail || e?.message || t.errConn
       setError(typeof msg === 'string' ? msg : JSON.stringify(msg))
     } finally {
       setLoading(false)

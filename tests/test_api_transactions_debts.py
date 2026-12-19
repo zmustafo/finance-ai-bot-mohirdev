@@ -16,6 +16,11 @@ async def put(client, tx_id: int, **body):
     return await client.put(f"/api/transactions/{tx_id}", json=body)
 
 
+async def not_found(response) -> bool:
+    """404 договора API (раздел 2): detail — строка «Долг не найден» и у снятой, и у чужой, и у операции без связей."""
+    return (response.status_code, response.json()) == (404, {"detail": "Долг не найден"})
+
+
 async def given_and_returned(client, person_name: str = "Сардор") -> dict[str, int]:
     """Человек должен мне 100 000 сум и вернул 30 000: номера операций выдачи и возврата."""
     issued = await ok(await add_tx(client, "give", 100_000, person_name=person_name))
@@ -121,7 +126,7 @@ async def test_delete_of_linked_operations(client, fresh_engine):
 @pytest.mark.anyio
 async def test_plain_operation_is_edited_and_deleted_as_before(client, fresh_engine):
     """Защищает: операция без связей правится прежним путём — и описание null очищает; удаление — как раньше;
-    снятая — 404 у PUT и {"deleted": false} у DELETE."""
+    снятая — 404 «Долг не найден» у PUT и {"deleted": false} у DELETE."""
     expense = await add_expense(client)
 
     edited = await ok(await put(client, expense["id"], amount=7000.5, category="Кафе", description="обед",
@@ -134,7 +139,7 @@ async def test_plain_operation_is_edited_and_deleted_as_before(client, fresh_eng
     assert cleared == {**edited, "description": None}
     assert await ok(await client.delete(f"/api/transactions/{expense['id']}")) == {"deleted": True}
     assert await ok(await client.delete(f"/api/transactions/{expense['id']}")) == {"deleted": False}
-    assert (await put(client, expense["id"], description="снова")).status_code == 404
+    assert await not_found(await put(client, expense["id"], description="снова"))
 
 
 @pytest.mark.anyio
@@ -158,10 +163,10 @@ async def test_foreign_missing_or_removed_operation(client, fresh_engine):
 
     api_main.app.dependency_overrides[get_owner_id] = lambda: USER + 1
     for tx_id in (ops["return"], ops["issue"], expense["id"], 999999):
-        assert (await put(client, tx_id, description="чужое")).status_code == 404
+        assert await not_found(await put(client, tx_id, description="чужое"))
         assert await ok(await client.delete(f"/api/transactions/{tx_id}")) == {"deleted": False}
     assert await database(fresh_engine) == before
 
     api_main.app.dependency_overrides[get_owner_id] = lambda: USER
     await ok(await client.delete(f"/api/transactions/{ops['return']}"))
-    assert (await put(client, ops["return"], amount=10_000)).status_code == 404
+    assert await not_found(await put(client, ops["return"], amount=10_000))

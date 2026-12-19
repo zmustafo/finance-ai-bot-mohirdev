@@ -147,15 +147,15 @@ export default function List({ onSelect, reloadKey = 0 }: { onSelect: (name: str
           const ps = persons.filter(p => hasDebt(p, dir)).sort((a, b) => sortKey(a, dir).localeCompare(sortKey(b, dir)))
           if (!ps.length) return null
           return (
-            <section key={dir} className="sec">
-              <h2><span className={`dot ${CLS[dir]}`} aria-hidden="true" />{dir === 'they_owe' ? t.theyOwe : t.iOwe} · {ps.length}</h2>
+            <section key={dir} className="sec" aria-labelledby={`sec-${dir}`}>
+              <h2 id={`sec-${dir}`}><span className={`dot ${CLS[dir]}`} aria-hidden="true" />{dir === 'they_owe' ? t.theyOwe : t.iOwe} · {ps.length}</h2>
               <ul className="rows">{ps.map(p => row(p, dir))}</ul>
             </section>
           )
         })}
         {zero.length > 0 && (
-          <section className="sec">
-            <h2>{t.noDebt} · {zero.length}</h2>
+          <section className="sec" aria-labelledby="sec-zero">
+            <h2 id="sec-zero">{t.noDebt} · {zero.length}</h2>
             <ul className="rows">{zero.map(p => row(p, null))}</ul>
           </section>
         )}
