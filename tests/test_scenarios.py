@@ -7,6 +7,7 @@
 """
 import re
 from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -148,7 +149,7 @@ async def bot_totals(user_id: int = SCENARIO_USER) -> dict:
     for label, amount, currency in re.findall(pattern, message.answer.call_args.args[0]):
         direction = "they_owe" if label == "Мне должны" else "i_owe"
         currency = "UZS" if currency == "сум" else currency
-        sums[direction][currency] = sums[direction].get(currency, 0) + float(amount.replace(",", ""))
+        sums[direction][currency] = sums[direction].get(currency, 0) + Decimal(amount.replace(",", ""))
     return totals(**sums)
 
 
