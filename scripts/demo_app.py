@@ -2,7 +2,7 @@
 и тестовый токен бота (как в tests/conftest.py), база finance_demo из scripts/seed_demo.py. Бот не запускается.
 
     python -m scripts.demo_app          сервер и адрес Mini App со входом демо-пользователя; Ctrl+C — остановить
-    python -m scripts.demo_app --shots  восемь снимков экрана в docs/readme/ и остановить (нужны playwright и Edge)
+    python -m scripts.demo_app --shots  девять снимков экрана в docs/readme/ и остановить (нужны playwright и Edge)
 
 До запуска: python -m scripts.seed_demo и сборка Mini App (cd mini_app, npm ci, npm run build). Адрес действует
 сутки: initData в нём подписан тестовым токеном, а API принимает подпись не старше суток.
@@ -87,7 +87,8 @@ def open_app(browser, url: str, theme: str, lang: str):
 
 def take_shots(url: str) -> None:
     """Edge без окна, экран 390×844, масштаб 2; вкладки и кнопки — кликами, как у пользователя. Тёмная тема и
-    русский, как у прежних снимков; список «Долгов» — ещё в светлой теме и на узбекском."""
+    русский, как у прежних снимков; список «Долгов» — ещё в светлой теме и на узбекском; верх главной (09) — пара
+    к снимку «до» в docs/readme/before/."""
     # зависимость только для разработки
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
@@ -97,6 +98,8 @@ def take_shots(url: str) -> None:
         page.get_by_role("button", name="Главная", exact=True).click()  # ждёт, пока уйдёт заставка
         debts_block = page.locator('[data-debts="i_owe"]')
         debts_block.wait_for()
+        # верх главной — пара «было / стало» к docs/readme/before/01-dashboard.png: баланс, доходы и расходы месяца
+        shoot(page, "09-dashboard-top.png", page.get_by_text("Баланс месяца", exact=True))
         # прогноз приходит отдельным запросом, а 1-го и 2-го числа месяца главная его не рисует (Dashboard.tsx)
         try:
             page.get_by_text("Прогноз на месяц", exact=True).wait_for(timeout=5000)
@@ -145,7 +148,7 @@ def take_shots(url: str) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m scripts.demo_app", description="Mini App на демо-данных.")
-    parser.add_argument("--shots", action="store_true", help="снять восемь экранов в docs/readme/ и остановить сервер")
+    parser.add_argument("--shots", action="store_true", help="снять девять экранов в docs/readme/ и остановить сервер")
     args = parser.parse_args(argv)
     if not (ROOT / "mini_app" / "dist" / "index.html").exists():
         sys.exit("Нет сборки Mini App: cd mini_app, npm ci, npm run build")
