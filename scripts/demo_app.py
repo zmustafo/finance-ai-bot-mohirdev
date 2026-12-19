@@ -85,64 +85,84 @@ def open_app(browser, url: str, theme: str, lang: str):
     return page
 
 
+def shoot_dashboard(page) -> None:
+    """09 и 01 — главная: верх с балансом месяца и карточка «Долги» внизу."""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError  # зависимость только для разработки
+
+    page.get_by_role("button", name="Главная", exact=True).click()  # ждёт, пока уйдёт заставка
+    debts_block = page.locator('[data-debts="i_owe"]')
+    debts_block.wait_for()
+    # верх главной — пара «было / стало» к docs/readme/before/01-dashboard.png: баланс, доходы и расходы месяца
+    shoot(page, "09-dashboard-top.png", page.get_by_text("Баланс месяца", exact=True))
+    # прогноз приходит отдельным запросом, а 1-го и 2-го числа месяца главная его не рисует (Dashboard.tsx)
+    try:
+        page.get_by_text("Прогноз на месяц", exact=True).wait_for(timeout=5000)
+    except PlaywrightTimeoutError:
+        print("Прогноза на главной нет: верх снимка 01 — край карточки «Долги»")
+    # вкладка въезжает снизу на 12 px за 0,25 с (motion, App.tsx): прокрутка посреди въезда сдвинула бы кадр,
+    # а scroll_into_view_if_needed ждёт, пока элемент перестанет двигаться
+    debts_block.scroll_into_view_if_needed()
+    # карточка «Долги» — последняя на главной; верх кадра — край карточки «Прогноз на месяц», а не середина
+    # текста, и под ней до нижнего меню помещается вся карточка долгов по валютам
+    fits = debts_block.evaluate("""el => {
+        const card = el.parentElement.parentElement;  // ячейка → сетка → карточка «Долги»
+        const forecast = [...card.parentElement.children].find(c => c.textContent.includes('Прогноз на месяц'));
+        (forecast ?? card).scrollIntoView({block: 'start'});
+        return card.getBoundingClientRect().bottom <= document.querySelector('nav').getBoundingClientRect().top;
+    }""")
+    if not fits:
+        sys.exit("Карточка «Долги» на главной уходит под нижнее меню — снимок 01 не снят")
+    shoot(page, "01-dashboard.png", debts_block)
+
+
+def shoot_monitoring(page) -> None:
+    """02 — «Мониторинг»: сверху сегодняшние операции по долгам, «Кофе» — первая обычная, её строка — верхней."""
+    page.get_by_role("button", name="Мониторинг", exact=True).click()
+    coffee = page.get_by_text("Кофе", exact=True)
+    coffee.wait_for()
+    coffee.scroll_into_view_if_needed()  # конец въезда вкладки, как у снимка 01
+    coffee.evaluate("el => el.closest('[style*=\"cursor: pointer\"]').scrollIntoView({block: 'start'})")
+    shoot(page, "02-transactions.png", coffee)
+
+
+def shoot_debts(page, browser, url: str) -> None:
+    """03–06 — «Долги» на той же странице: список, лист «Новый долг», карточка Тимура, лист «Частично»; 07 и 08 —
+    список в светлой теме и на узбекском, каждый в своём профиле браузера, который закрывается после снимка."""
+    from playwright.sync_api import expect  # зависимость только для разработки
+
+    page.get_by_role("button", name="Долги", exact=True).click()
+    page.evaluate("window.scrollTo(0, 0)")
+    shoot(page, "03-debts.png", page.locator('.debts-list[data-state="list"] .row').first)
+    page.locator(".debts-list .bar button").click()  # «Новый долг»
+    shoot(page, "04-debts-new.png", page.locator("#sheet-title"))
+    page.keyboard.press("Escape")
+    page.locator('.row.they:has-text("Тимур") .row-main').click()
+    shoot(page, "05-debts-person.png", page.locator('.debts-person[data-state="ready"] .bal').first)
+    page.locator('.debts-person .bal[data-dir="they_owe"][data-cur="UZS"] .btn-2').click()  # «Частично»
+    page.locator('.sheet .chip[data-pct="50"]').click()
+    expect(page.locator("#f-pamount")).not_to_have_value("")
+    shoot(page, "06-debts-partial.png", page.locator("#sheet-title"))
+    for theme, lang, tab, name in (("light", "ru", "Долги", "07-debts-light.png"),
+                                   ("dark", "uz", "Qarzlar", "08-debts-uz.png")):
+        other = open_app(browser, url, theme, lang)
+        other.get_by_role("button", name=tab, exact=True).click()  # узбекская подпись — когда пришли настройки
+        shoot(other, name, other.locator('.debts-list[data-state="list"] .row').first)
+        other.context.close()
+
+
 def take_shots(url: str) -> None:
     """Edge без окна, экран 390×844, масштаб 2; вкладки и кнопки — кликами, как у пользователя. Тёмная тема и
     русский, как у прежних снимков; список «Долгов» — ещё в светлой теме и на узбекском; верх главной (09) — пара
-    к снимку «до» в docs/readme/before/."""
-    # зависимость только для разработки
-    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
+    к снимку «до» в docs/readme/before/. Профиль браузера закрывается, когда его снимки сняты."""
+    from playwright.sync_api import sync_playwright  # зависимость только для разработки
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge")
         page = open_app(browser, url, "dark", "ru")
-        page.get_by_role("button", name="Главная", exact=True).click()  # ждёт, пока уйдёт заставка
-        debts_block = page.locator('[data-debts="i_owe"]')
-        debts_block.wait_for()
-        # верх главной — пара «было / стало» к docs/readme/before/01-dashboard.png: баланс, доходы и расходы месяца
-        shoot(page, "09-dashboard-top.png", page.get_by_text("Баланс месяца", exact=True))
-        # прогноз приходит отдельным запросом, а 1-го и 2-го числа месяца главная его не рисует (Dashboard.tsx)
-        try:
-            page.get_by_text("Прогноз на месяц", exact=True).wait_for(timeout=5000)
-        except PlaywrightTimeoutError:
-            print("Прогноза на главной нет: верх снимка 01 — край карточки «Долги»")
-        # вкладка въезжает снизу на 12 px за 0,25 с (motion, App.tsx): прокрутка посреди въезда сдвинула бы кадр,
-        # а scroll_into_view_if_needed ждёт, пока элемент перестанет двигаться
-        debts_block.scroll_into_view_if_needed()
-        # карточка «Долги» — последняя на главной; верх кадра — край карточки «Прогноз на месяц», а не середина
-        # текста, и под ней до нижнего меню помещается вся карточка долгов по валютам
-        fits = debts_block.evaluate("""el => {
-            const card = el.parentElement.parentElement;  // ячейка → сетка → карточка «Долги»
-            const forecast = [...card.parentElement.children].find(c => c.textContent.includes('Прогноз на месяц'));
-            (forecast ?? card).scrollIntoView({block: 'start'});
-            return card.getBoundingClientRect().bottom <= document.querySelector('nav').getBoundingClientRect().top;
-        }""")
-        if not fits:
-            sys.exit("Карточка «Долги» на главной уходит под нижнее меню — снимок 01 не снят")
-        shoot(page, "01-dashboard.png", debts_block)
-        # на «Мониторинге» сверху — сегодняшние операции по долгам, «Кофе» — первая обычная: её строка — верхней
-        page.get_by_role("button", name="Мониторинг", exact=True).click()
-        coffee = page.get_by_text("Кофе", exact=True)
-        coffee.wait_for()
-        coffee.scroll_into_view_if_needed()  # конец въезда вкладки, как у снимка 01
-        coffee.evaluate("el => el.closest('[style*=\"cursor: pointer\"]').scrollIntoView({block: 'start'})")
-        shoot(page, "02-transactions.png", coffee)
-        page.get_by_role("button", name="Долги", exact=True).click()
-        page.evaluate("window.scrollTo(0, 0)")
-        shoot(page, "03-debts.png", page.locator('.debts-list[data-state="list"] .row').first)
-        page.locator(".debts-list .bar button").click()  # «Новый долг»
-        shoot(page, "04-debts-new.png", page.locator("#sheet-title"))
-        page.keyboard.press("Escape")
-        page.locator('.row.they:has-text("Тимур") .row-main').click()
-        shoot(page, "05-debts-person.png", page.locator('.debts-person[data-state="ready"] .bal').first)
-        page.locator('.debts-person .bal[data-dir="they_owe"][data-cur="UZS"] .btn-2').click()  # «Вернул часть»
-        page.locator('.sheet .chip[data-pct="50"]').click()
-        expect(page.locator("#f-pamount")).not_to_have_value("")
-        shoot(page, "06-debts-partial.png", page.locator("#sheet-title"))
-        for theme, lang, tab, name in (("light", "ru", "Долги", "07-debts-light.png"),
-                                       ("dark", "uz", "Qarzlar", "08-debts-uz.png")):
-            page = open_app(browser, url, theme, lang)
-            page.get_by_role("button", name=tab, exact=True).click()  # узбекская подпись — когда пришли настройки
-            shoot(page, name, page.locator('.debts-list[data-state="list"] .row').first)
+        shoot_dashboard(page)
+        shoot_monitoring(page)
+        shoot_debts(page, browser, url)
+        page.context.close()
         browser.close()
 
 
