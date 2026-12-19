@@ -18,9 +18,9 @@ from pydantic import BaseModel, Field, field_validator
 from api.deps import get_owner_id
 from core.bot_instance import get_bot
 from core.excel.generator import build_credit_report, build_debt_report, build_transaction_report
+from core.services import debts as service
 from db.base import async_session_maker
 from db.repositories.credit_repo import CreditRepository
-from db.repositories.debt_repo import DebtRepository
 from db.repositories.report_repo import ReportRepository
 from db.repositories.transaction_repo import TransactionRepository
 
@@ -142,11 +142,11 @@ async def create_debt_report(
     person_name: str,
     user_id: int = Depends(get_owner_id),
 ):
-    async with async_session_maker() as session:
-        tx_repo   = TransactionRepository(session)
-        debt_repo = DebtRepository(session)
-        transactions = await tx_repo.get_by_person(user_id, person_name)
-        debts        = await debt_repo.get_by_person(user_id, person_name)
+    async with async_session_maker() as session:  # история и долги — как в карточке человека, из сервиса долгов
+        transactions = await service.person_history(session, user_id=user_id, person_name=person_name)
+        # shortcut: все люди пользователя ради одного, как карточка; при сотнях людей — чтение одного человека в сервисе
+        people = await service.list_people(session, user_id=user_id)
+    debts = next((list(person.debts) for person in people if person.name == person_name), [])
 
     if not transactions and not debts:
         raise HTTPException(status_code=404, detail="No data found for this person")

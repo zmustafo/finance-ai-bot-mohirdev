@@ -2,11 +2,15 @@
 в процессе на тестовой базе, правило «одной правды» — assert_one_truth из tests/test_debt_service.py."""
 from datetime import datetime
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from api import main as api_main
 from api.deps import get_owner_id
+from api.routers import reports
+from core.excel.generator import build_debt_report
 from core.services import debts as service
 from db.models import Debt, DebtLink, Transaction
 from test_debt_service import USER, add_old_debt, assert_one_truth, database, fetch, statements
@@ -360,6 +364,32 @@ async def test_person_card_shows_bot_debt_and_its_return_once(client, scenario_s
     assert (card["they_owe"], card["i_owe"], card["due"]) == (
         {"UZS": 200000.0}, {}, {"they_owe": {"UZS": None}, "i_owe": {}})
     await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_person_report_sees_the_same_history_as_the_card(client, scenario_sessions, monkeypatch):
+    """Защищает: файл отчёта по человеку (POST /api/reports/debts/{имя}) строится из той же истории, что карточка:
+    долг бота (операция без имени, только связь) и его возврат — по разу, сначала новые; долги — те же.
+    Генератор файла — прежний."""
+    issue_id = await add_bot_debt(scenario_sessions, "Жасур", Decimal("300000"))
+    returned = await ok(await add_tx(client, "receive_return", 100_000, person_name="Жасур"))
+    built = {}
+
+    def build(person_name, transactions, debts):
+        built.update(transactions=[t.id for t in transactions], debts=sorted(d.id for d in debts))
+        return build_debt_report(person_name, transactions, debts)
+
+    monkeypatch.setattr(reports, "async_session_maker", scenario_sessions)
+    monkeypatch.setattr(reports, "get_bot", lambda: SimpleNamespace(send_document=AsyncMock()))
+    monkeypatch.setattr(reports, "build_debt_report", build)
+
+    sent = await ok(await client.post("/api/reports/debts/Жасур"))
+    card = await ok(await client.get("/api/debts/persons/Жасур"))
+
+    assert sent["ok"] is True
+    assert built == {"transactions": [t["id"] for t in card["transactions"]],
+                     "debts": sorted(d["id"] for d in card["debts"])}
+    assert built["transactions"] == [returned["id"], issue_id]
 
 
 @pytest.mark.anyio

@@ -76,13 +76,14 @@ async def test_budget_alert_shows_category_as_typed(monkeypatch):
 async def test_report_caption_shows_user_text_as_typed(monkeypatch, report):
     """Защищает: подпись к файлу отчёта показывает имя человека и название периода как набраны."""
     bot = SimpleNamespace(send_document=AsyncMock())
-    tx_repo = SimpleNamespace(get_by_person=AsyncMock(return_value=[]), get_all_for_report=AsyncMock(return_value=[]))
-    debt_repo = SimpleNamespace(get_by_person=AsyncMock(return_value=[SimpleNamespace()]))
+    tx_repo = SimpleNamespace(get_all_for_report=AsyncMock(return_value=[]))
+    person = Person(USER_TEXT, {}, {}, (SimpleNamespace(),))  # операций нет, один долг
     report_repo = SimpleNamespace(create=AsyncMock(return_value=SimpleNamespace(id=1)))
     monkeypatch.setattr(reports, "get_bot", lambda: bot)
     monkeypatch.setattr(reports, "async_session_maker", fake_session)
     monkeypatch.setattr(reports, "TransactionRepository", lambda session: tx_repo)
-    monkeypatch.setattr(reports, "DebtRepository", lambda session: debt_repo)
+    monkeypatch.setattr(reports.service, "person_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(reports.service, "list_people", AsyncMock(return_value=[person]))
     monkeypatch.setattr(reports, "ReportRepository", lambda session: report_repo)
     monkeypatch.setattr(reports, "build_debt_report", lambda *args: io.BytesIO(b"xlsx"))
     monkeypatch.setattr(reports, "build_transaction_report", lambda *args: io.BytesIO(b"xlsx"))

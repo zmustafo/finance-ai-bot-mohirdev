@@ -598,6 +598,7 @@ NO_OPEN_DEBT_IN_CODE = {  # у Сардора открыты старый дол
     "код строчными": {"currency": "eur"},
     "код из списка строчными": {"currency": "uzs"},
 }
+NOT_A_CODE = {"код не строка": None, "код пустой": "", "код из пробелов": "   "}  # отказ до запроса к базе
 
 
 @pytest.mark.anyio
@@ -606,7 +607,7 @@ async def test_code_outside_list_without_open_debt_in_it_is_refused(sessions, fr
     """Защищает вопрос 41: код не из списка возврат и «Закрыть» принимают, только если у человека открыт долг
     с этим кодом в этом направлении. Иначе — прежний отказ «Валюта — одна из …», а не «Возврат больше остатка»
     или «Закрывать нечего»: другое направление, человек или пользователь, код строчными, старый долг уже закрыт;
-    код не строка — отказ до первого запроса к базе. В базе ничего не меняется."""
+    код не строка, пустой или из пробелов — отказ до первого запроса к базе. В базе ничего не меняется."""
     await add_old_debt(sessions, "EUR", Decimal("500"))
     await issue(sessions)
     before = await database(fresh_engine)
@@ -615,9 +616,11 @@ async def test_code_outside_list_without_open_debt_in_it_is_refused(sessions, fr
         for bad in NO_OPEN_DEBT_IN_CODE.values():
             with pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
                 await action(sessions, **bad)
-    with statements(fresh_engine) as unchecked, pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
-        await action(sessions, currency=None)
-    assert checked and not unchecked  # код-строку сверяют с долгами в базе, код не строку — нет
+    with statements(fresh_engine) as unchecked:
+        for code in NOT_A_CODE.values():
+            with pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
+                await action(sessions, currency=code)
+    assert checked and not unchecked  # код сверяют с долгами в базе; не строку, пустой код и пробелы — нет
     assert await database(fresh_engine) == before
 
     await close_person(sessions, currency="EUR")  # старый долг закрыт: открытого долга в EUR больше нет

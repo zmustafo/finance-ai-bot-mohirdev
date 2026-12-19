@@ -73,9 +73,10 @@ def _amount(value) -> Decimal:
 
 def _check_person(direction, person_name, currency, *, any_code: bool = False) -> None:
     """Проверяет ввод человека до первого запроса к базе: валюта, направление, имя. Валюта — из списка; с any_code —
-    любой код до трёх печатных знаков: его сверят с открытыми долгами человека (_open_debts, вопрос 41)."""
-    if (not isinstance(currency, str) or len(currency) > _CODE_LENGTH or not currency.isprintable()
-            or (currency not in CURRENCIES and not any_code)):
+    любой код до трёх печатных знаков, не пустой и не из пробелов: его сверят с открытыми долгами человека
+    (_open_debts, вопрос 41)."""
+    if (not isinstance(currency, str) or not currency.strip() or len(currency) > _CODE_LENGTH
+            or not currency.isprintable() or (currency not in CURRENCIES and not any_code)):
         raise DebtServiceError(_CURRENCY_REFUSAL)
     if direction not in DIRECTIONS:
         raise DebtServiceError("Направление — they_owe (мне должны) или i_owe (я должен)")

@@ -9,12 +9,12 @@ from typing import Any, Awaitable, Callable
 from aiogram import BaseMiddleware
 from aiogram.types import Message, TelegramObject, Update
 
+from bot.keyboards.main_menu import MENU_TEXTS
+
 logger = logging.getLogger(__name__)
 
 _AI_MIN_INTERVAL_SEC = 2.0
 _last_ai_call: dict[int, float] = defaultdict(float)
-
-_MENU_TEXTS = {"📊 Отчёт", "📋 История", "🤝 Долги", "🏦 Кредиты", "❓ Помощь"}
 
 
 class ThrottleMiddleware(BaseMiddleware):
@@ -38,7 +38,7 @@ class ThrottleMiddleware(BaseMiddleware):
 
         # Команды, кнопки меню, контакты — без ограничений
         if (msg.text and msg.text.startswith("/")) \
-                or msg.text in _MENU_TEXTS \
+                or msg.text in MENU_TEXTS \
                 or msg.contact is not None:
             return await handler(event, data)
 
