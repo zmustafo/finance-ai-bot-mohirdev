@@ -22,9 +22,11 @@ def _runs(tmp_path, *spoil: str):
     return metric.read_records(path)
 
 
-PASSED = {metric.C2_TEST: "PASSED", metric.C3_TEST: "PASSED", metric.C4_TEST: "PASSED",
+C3 = "С3 частичный возврат текстом и голосом"
+C3_TEXT, C3_VOICE = (f"{metric.C3_TEST}[{case}]" for case in ("text", "voice"))
+PASSED = {metric.C2_TEST: "PASSED", C3_TEXT: "PASSED", C3_VOICE: "PASSED", metric.C4_TEST: "PASSED",
           metric.OLD_TESTS + "::test_apply": "PASSED"}
-GREEN = "\n".join(f"{kind} {test}" for test, kind in {**PASSED, metric.C3_TEST: "XFAIL"}.items())
+GREEN = "\n".join(f"{kind} {test}" for test, kind in PASSED.items())
 C5_TEST = metric.E2E + "::test_c5_tab_totals_equal_home_block"
 
 
@@ -100,12 +102,25 @@ def test_every_dash_has_its_reason_under_table(tmp_path):
     assert dashed == explained
 
 
+def test_c3_row_takes_text_and_voice_tests(tmp_path):
+    """Защищает строку С3: «после» — итог обоих тестов с параметрами text и voice; 0 — только если прошли оба,
+    иначе 1 (а не 2); оба теста названы в «Откуда»."""
+    runs = _runs(tmp_path)
+    clean = metric.table(runs, PASSED)
+    one = metric.table(runs, {**PASSED, C3_VOICE: "FAILED"})
+    both = metric.table(runs, {**PASSED, C3_TEXT: "XFAIL", C3_VOICE: "ERROR"})
+
+    assert _after(clean, C3) == "0" and _after(clean, "Итого ошибок") == "0 из 5"
+    assert _after(one, C3) == _after(both, C3) == "1"
+    assert _row(clean, C3)[6].startswith(f"{C3_TEXT}; {C3_VOICE}; ")
+
+
 def test_xfail_scenario_counts_as_error_and_now_comes_from_measurement(tmp_path):
     """Защищает источники: С3 со strict xfail — 1 ошибка «после»; «сейчас» — шаги PRD 9 / 6 / 6 и ошибки замера."""
-    rows = metric.table(_runs(tmp_path), {**PASSED, metric.C3_TEST: "XFAIL"})
+    rows = metric.table(_runs(tmp_path), {**PASSED, C3_TEXT: "XFAIL"})
     text = metric.render(rows)
 
-    assert _after(rows, "С3 частичный возврат текстом") == "1"
+    assert _after(rows, C3) == "1"
     assert [_row(rows, name)[1] for name in (C1_NEW, C1_KNOWN, FULL_RETURN)] == ["9", "6", "6"]
     assert "по коду v0.9.0" in text and "прогон на 0.11.6–0.11.7, код каналов долгов равен v0.9.0" in text
     assert "речь и ИИ-разбор подменены" in text
@@ -114,7 +129,8 @@ def test_xfail_scenario_counts_as_error_and_now_comes_from_measurement(tmp_path)
 def test_test_without_result_is_not_counted_as_clean():
     """Защищает от тихого нуля: тест строки без итога в сводке pytest — в списке «нет итога», а не 0 ошибок."""
     assert metric.unreported(PASSED) == []
-    assert metric.unreported({metric.C3_TEST: "PASSED"}) == [metric.C2_TEST, metric.C4_TEST, metric.OLD_TESTS]
+    assert metric.unreported({C3_TEXT: "PASSED"}) == [metric.C2_TEST, C3_VOICE, metric.C4_TEST, metric.OLD_TESTS]
+    assert metric.unreported({**PASSED, C3_VOICE: "SKIPPED"}) == []  # пропуск ловит main(), а не unreported
 
 
 def test_outcomes_read_pytest_summary():
@@ -129,11 +145,20 @@ def test_outcomes_read_pytest_summary():
 
 
 def test_command_prints_table_on_green_run(monkeypatch, capsys):
-    """Защищает main(): зелёный прогон — код 0 и таблица с итогом ошибок «5 из 5 → 1 из 5», как в docs/metric-after.md."""
-    monkeypatch.setattr(metric, "subprocess", _pytest(GREEN))
+    """Защищает main(): зелёный прогон — код 0, строка С3 по обоим тестам и итог ошибок «5 из 5 → 0 из 5»;
+    в команде pytest — оба теста С3."""
+    fake, commands = _pytest(GREEN), []
+
+    def run(args, **kwargs):
+        commands.append(args)
+        return fake.run(args, **kwargs)
+    monkeypatch.setattr(metric, "subprocess", SimpleNamespace(run=run))
 
     assert metric.main() == 0
-    assert "| Итого ошибок |  |  |  | 5 из 5 | 1 из 5 |  |" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "| Итого ошибок |  |  |  | 5 из 5 | 0 из 5 |  |" in out
+    assert f"| {C3} | 2 | — | 2 | 1 | 0 |" in out
+    assert C3_TEXT in commands[0] and C3_VOICE in commands[0]
 
 
 def test_command_refuses_without_green_run(monkeypatch, capsys):

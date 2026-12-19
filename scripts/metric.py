@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 E2E = "tests/e2e/test_scenarios_miniapp.py"
 C2_TEST = "tests/test_scenarios.py::test_c2_take_50_usd"
 C3_TEST = "tests/test_scenarios.py::test_c3_partial_return_by_text"
+C3_TESTS = tuple(f"{C3_TEST}[{case}]" for case in ("text", "voice"))  # тест С3 с параметрами: текст и голос
 C4_TEST = "tests/test_scenarios.py::test_c4_voice_debt_visible_in_mini_app"
 OLD_TESTS = "tests/test_migrate_old_debts.py"
 NOW_STEPS = "шаги — по коду v0.9.0"
@@ -34,10 +35,10 @@ ONLY_C1_C5 = "замер «сейчас» прогонял только сцен
 
 class Row(NamedTuple):
     """Строка таблицы. scenario — сценарий PRD, по которому считается итог (None — строка в итог не входит);
-    source — E2E (браузер через счётчик шагов) или тест без счётчика; now_steps, now_errors, goal — «сейчас»
+    source — E2E (браузер через счётчик шагов), тест без счётчика или кортеж таких тестов; now_steps, now_errors, goal — «сейчас»
     и цель PRD, None — прочерк; why — причина прочерков, печатается под таблицей; stub — что в тесте подменено."""
     scenario: str | None
-    source: str
+    source: str | tuple[str, ...]
     now_steps: int | None
     now_errors: int | None
     goal: int | None
@@ -51,7 +52,8 @@ ROWS = {
     "С2 взять в долг 50 $": Row(
         "С2", C2_TEST, None, 1, None, "шаги и цель — в PRD у С2 цель без счёта шагов: итог в долларах отдельно "
         "(в замере «сейчас» бот — 2 шага, в Mini App — тупик); " + NO_COUNTER, "ИИ-разбор подменён"),
-    "С3 частичный возврат текстом": Row("С3", C3_TEST, 2, 1, 2, "шаги «после» — " + NO_COUNTER, "ИИ-разбор подменён"),
+    "С3 частичный возврат текстом и голосом": Row("С3", C3_TESTS, 2, 1, 2, "шаги «после» — " + NO_COUNTER,
+                                                 "ИИ-разбор подменён"),
     "С4 долг голосом в боте — тот же долг в Mini App": Row(
         "С4", C4_TEST, 4, 1, 4, "шаги «после» — " + NO_COUNTER, "речь и ИИ-разбор подменены"),
     "С5 итоги вкладки и главной": Row("С5", E2E, 2, 1, 2),
@@ -59,8 +61,15 @@ ROWS = {
     "Старые записи": Row(None, OLD_TESTS, None, None, None, "шаги и цель — старые записи переносит скрипт, шагов "
                          "пользователя нет; ошибки «сейчас» — " + ONLY_C1_C5),
 }
+BAD = ("XFAIL", "FAILED", "ERROR")
+
+
+def _tests(row: Row) -> tuple[str, ...]:
+    return (row.source,) if isinstance(row.source, str) else row.source
+
+
 BROWSER = [name for name, row in ROWS.items() if row.source == E2E]
-TESTS = [row.source for row in ROWS.values() if row.source != E2E]
+TESTS = [test for row in ROWS.values() if row.source != E2E for test in _tests(row)]
 OUTCOME = re.compile(r"^(PASSED|FAILED|XFAIL|XPASS|SKIPPED|ERROR) (\S+)", re.M)
 
 
@@ -100,7 +109,8 @@ def unreported(results: dict[str, str]) -> list[str]:
 
 def table(records: dict[str, dict], results: dict[str, str]) -> list[list[str]]:
     """Строки таблицы: сценарий, шаги сейчас / после / цель, ошибки сейчас / после, откуда. Ошибки «после» —
-    число невыполненных проверок счётчика; у тестов без счётчика — 1 на тест с итогом XFAIL, FAILED или ERROR.
+    число невыполненных проверок счётчика; у строки без счётчика — 1, если хоть один её тест с итогом XFAIL,
+    FAILED или ERROR, иначе 0.
     Итог — сколько сценариев PRD С1–С5 с ошибкой хотя бы в одной своей строке. main() печатает таблицу только
     у зелёного прогона: красный сценарий или упавший тест — код 1, поэтому ошибка «после» в напечатанной таблице
     бывает только у strict xfail."""
@@ -110,8 +120,8 @@ def table(records: dict[str, dict], results: dict[str, str]) -> list[list[str]]:
             steps, after, where = str(records[name]["steps"]), len(records[name]["errors"]), f"браузер: {E2E}"
         else:
             steps = "—"
-            after = sum(kind in ("XFAIL", "FAILED", "ERROR") for kind in _of(row.source, results))
-            where = "; ".join(filter(None, (row.source, row.stub)))
+            after = int(any(kind in BAD for test in _tests(row) for kind in _of(test, results)))
+            where = "; ".join(filter(None, (*_tests(row), row.stub)))
         rows.append([name, _cell(row.now_steps), steps, _cell(row.goal), _cell(row.now_errors), str(after), where])
         if row.scenario and row.now_errors:
             now_bad.add(row.scenario)
