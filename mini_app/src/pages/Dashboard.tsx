@@ -20,6 +20,7 @@ import { DashboardSkeleton } from '../components/Skeleton'
 import { fmtAmount, sortCurrencies } from './debts/format'
 
 const fmt = (n: number) => new Intl.NumberFormat('ru-RU').format(Math.round(n))
+const REDUCE_MOTION = '(prefers-reduced-motion: reduce)'
 
 const CAT_ICONS: Record<string, string> = {
   'Еда и рестораны': '🍔', 'Транспорт': '🚗', 'Коммуналка и связь': '💡',
@@ -75,6 +76,14 @@ export default function Dashboard() {
   const [activeGoals, setActiveGoals] = useState<any[]>([])
   const [forecast, setForecast] = useState<any>(null)
   const modulesRef = useRef<HTMLDivElement>(null)
+  // «уменьшить движение» — волна карточки баланса стоит; настройку сменили при открытой главной — сразу
+  const [waveStill, setWaveStill] = useState(() => window.matchMedia(REDUCE_MOTION).matches)
+  useEffect(() => {
+    const media = window.matchMedia(REDUCE_MOTION)
+    const onChange = () => setWaveStill(media.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
 
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1
 
@@ -380,7 +389,7 @@ export default function Dashboard() {
               <svg viewBox="0 0 400 40" preserveAspectRatio="none" style={{ width: '100%', height: '100%' }}>
                 {/* «уменьшить движение» — волна стоит: без <animate>, у пути первый кадр */}
                 <path d="M0,20 C100,0 200,40 300,20 S400,0 400,20 L400,40 L0,40 Z" fill={balance >= 0 ? '#00D4AA' : '#FF4757'}>
-                  {!window.matchMedia('(prefers-reduced-motion: reduce)').matches && <animate attributeName="d"
+                  {!waveStill && <animate attributeName="d"
                     dur="3s" repeatCount="indefinite"
                     values="M0,20 C100,0 200,40 300,20 S400,0 400,20 L400,40 L0,40 Z;
                             M0,20 C100,40 200,0 300,20 S400,40 400,20 L400,40 L0,40 Z;

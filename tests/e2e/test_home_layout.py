@@ -97,16 +97,38 @@ def test_inactive_tab_icons_not_white_in_auto_light_theme(mini_app):
     assert colors and not [c for c in colors if c.replace(" ", "").startswith("rgba(255,255,255")], colors
 
 
-def test_balance_wave_stands_still_with_reduced_motion(mini_app):
-    """Система просит уменьшить движение: волна внизу карточки баланса стоит — четыре кадра через 0,5 с одинаковы.
-    Волна — SVG-анимация <animate> (период 3 с): её не останавливают ни CSS, ни animations="disabled" у снимка
-    Playwright. Кадров четыре, а не два: два кадра движущейся волны совпадают, если легли симметрично её середине."""
-    page = _home(mini_app)
+def _wave_frames(page) -> int:
+    """Разных кадров волны внизу карточки баланса из четырёх через 0,5 с."""
     wave = page.locator("[data-wave]")
     frames = []
     for _ in range(4):
         frames.append(wave.screenshot(animations="disabled"))
         page.wait_for_timeout(500)
-    distinct = len(set(frames))
+    return len(set(frames))
+
+
+def test_balance_wave_stands_still_with_reduced_motion(mini_app):
+    """Система просит уменьшить движение: волна внизу карточки баланса стоит — четыре кадра через 0,5 с одинаковы.
+    Волна — SVG-анимация <animate> (период 3 с): её не останавливают ни CSS, ни animations="disabled" у снимка
+    Playwright. Кадров четыре, а не два: два кадра движущейся волны совпадают, если легли симметрично её середине."""
+    page = _home(mini_app)
+
+    distinct = _wave_frames(page)
 
     assert distinct == 1, f"разных кадров: {distinct} из 4"
+
+
+def test_balance_wave_follows_reduced_motion_change(mini_app):
+    """«Уменьшить движение» сняли, затем включили при открытой главной: волна сразу едет, затем сразу стоит — без
+    перезагрузки и без другой перерисовки главной (замечание независимой проверки выпуска 0.15.0)."""
+    page = _home(mini_app)
+
+    page.emulate_media(reduced_motion="no-preference")
+    page.wait_for_timeout(300)
+    moving = _wave_frames(page)
+    page.emulate_media(reduced_motion="reduce")
+    page.wait_for_timeout(300)
+    still = _wave_frames(page)
+
+    assert moving > 1, "настройку сняли — волна стоит"
+    assert still == 1, f"настройку включили — волна едет: разных кадров {still} из 4"
