@@ -301,7 +301,7 @@ async def parse_text(text: str, names=()) -> dict:
         prompt += _names_block(names)
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.ai_model,
         max_tokens=512,
         system=prompt,
         messages=[{"role": "user", "content": text}],

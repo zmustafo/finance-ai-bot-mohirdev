@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     # AI
     anthropic_api_key: str
+    ai_model: str = "claude-haiku-4-5-20251001"  # имя модели Anthropic для всех вызовов ИИ
     openai_api_key: str = ""            # Whisper (не используется)
     google_credentials_json: str = ""   # Google STT (не используется)
     yandex_stt_api_key: str = ""        # Yandex SpeechKit — uz-UZ + ru-RU
