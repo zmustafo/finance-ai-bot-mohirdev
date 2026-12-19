@@ -218,8 +218,8 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
         <ListSkeleton rows={3} />
       ) : (
         data && (
-          <section className="sec">
-            <h2>{t.history}</h2>
+          <section className="sec" aria-labelledby="sec-history">
+            <h2 id="sec-history">{t.history}</h2>
             {data.transactions.length > 0 ? (
               <ul className="txs">
                 {data.transactions.map(tx => (

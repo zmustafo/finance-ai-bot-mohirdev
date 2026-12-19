@@ -24,15 +24,19 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+# 404 по договору API (раздел 2) — одна строка: «не найдено», «чужая» и «уже снята» экран не различает
+NOT_FOUND = "Долг не найден"
+
+
 async def call_debt_service(call, db: AsyncSession, **params):
-    """Действие сервиса долгов из маршрута: «не найдено» или «уже снята» — 404, другой отказ — 409 с текстом
+    """Действие сервиса долгов из маршрута: «не найдено» или «уже снята» — 404 NOT_FOUND, другой отказ — 409 с текстом
     сервиса. NotLinkedError — не отказ: операцию без связей маршрут ловит сам и правит прежним путём."""
     try:
         return await call(db, **params)
     except NotLinkedError:
         raise
-    except NotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except NotFoundError:
+        raise HTTPException(status_code=404, detail=NOT_FOUND) from None
     except DebtServiceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
 

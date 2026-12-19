@@ -9,7 +9,7 @@ from e2e import conftest as harness
 
 
 def test_failed_server_start_drops_db_and_stops_server(monkeypatch):
-    """Защищает от утечки: сервер не ответил на /health — процесс сервера дождались (returncode есть),
+    """Защищает от утечки: сервер не ответил на /health или завершился сам — процесс сервера дождались (returncode есть),
     база finance_test_e2e (с суффиксом прогона) удалена, ошибка дошла до теста."""
     started = []
     popen = subprocess.Popen
@@ -25,7 +25,8 @@ def test_failed_server_start_drops_db_and_stops_server(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", no_answer)
     monkeypatch.setattr(harness.time, "sleep", lambda seconds: None)
 
-    with pytest.raises(RuntimeError, match="/health"):
+    # процесс может завершиться и раньше первой проверки /health — тогда ошибка «не запустился», утечки нет и так
+    with pytest.raises(RuntimeError, match="/health|API не запустился"):
         with harness.backend():
             pytest.fail("сервер не должен был стартовать")
 

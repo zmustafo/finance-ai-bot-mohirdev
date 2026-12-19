@@ -6,19 +6,16 @@ import re
 
 import pytest
 
+from e2e.conftest import plain
+
 expect = pytest.importorskip("playwright.sync_api", reason="нет пакета playwright").expect
 
 SEEDED_TOTALS = {"they_owe": {"UZS": 1_700_000, "USD": 100}, "i_owe": {"USD": 50, "RUB": 2000}}
 MONEY = re.compile(r"[+−-]\d[\d\s]*(?:,\d+)? [A-Z]{3}")
 
 
-def _plain(text: str) -> str:
-    """Неразрывные пробелы разрядов (ru-RU) — обычными, пробелы схлопнуты."""
-    return " ".join(text.replace("\xa0", " ").replace(" ", " ").split())
-
-
 def _amounts(text: str) -> list[str]:
-    return MONEY.findall(_plain(text))
+    return MONEY.findall(plain(text))
 
 
 def _open(app) -> None:
@@ -38,12 +35,12 @@ def _open_person(app, name: str) -> None:
 
 
 def _section(page, title: str):
-    """Раздел списка или карточки по заголовку: «Мне должны · 2», «История операций»."""
-    return page.locator("section").filter(has=page.get_by_role("heading", name=re.compile(rf"^{title}")))
+    """Раздел списка или карточки — область с подписью-заголовком: «Мне должны · 2», «История операций»."""
+    return page.get_by_role("region", name=re.compile(rf"^{title}"))
 
 
 def _history(page) -> list[str]:
-    return [_plain(text) for text in _section(page, "История операций").get_by_role("listitem").all_inner_texts()]
+    return [plain(text) for text in _section(page, "История операций").get_by_role("listitem").all_inner_texts()]
 
 
 def test_list_on_seeded_data(mini_app):
@@ -55,9 +52,9 @@ def test_list_on_seeded_data(mini_app):
     totals = page.get_by_role("region", name="Итого по валютам")
     expect(totals).to_contain_text("+1 700 000 UZS")
     assert _amounts(totals.inner_text()) == ["+1 700 000 UZS", "+100 USD", "−50 USD", "−2 000 RUB"]
-    they = [_plain(t) for t in _section(page, "Мне должны").get_by_role("listitem").all_inner_texts()]
-    me = [_plain(t) for t in _section(page, "Я должен").get_by_role("listitem").all_inner_texts()]
-    zero = [_plain(t) for t in _section(page, "Без долгов").get_by_role("listitem").all_inner_texts()]
+    they = [plain(t) for t in _section(page, "Мне должны").get_by_role("listitem").all_inner_texts()]
+    me = [plain(t) for t in _section(page, "Я должен").get_by_role("listitem").all_inner_texts()]
+    zero = [plain(t) for t in _section(page, "Без долгов").get_by_role("listitem").all_inner_texts()]
     assert [row.split()[1] for row in they] == ["Азиз", "Тимур"]
     assert "+200 000 UZS" in they[0] and "осталось 5 дней" in they[0]
     assert "+1 500 000 UZS" in they[1] and "+100 USD" in they[1] and "осталось 14 дней" in they[1]
@@ -133,7 +130,6 @@ def test_partial_return(mini_app):
 def test_partial_return_more_than_rest_refused(mini_app):
     """«Больше остатка»: экран не отправляет сумму больше остатка карточки; остаток ушёл с другого устройства —
     отказ сервера 409 тоже под полем. Лист не закрывается, в базе только возврат с другого устройства."""
-    mini_app.expect_status(409)
     _open(mini_app)
     page = mini_app.page
     _open_person(mini_app, "Азиз")
@@ -151,10 +147,10 @@ def test_partial_return_more_than_rest_refused(mini_app):
                                                            "amount": 150000, "currency": "UZS"})
     assert status == 200
     amount.fill("100000")
-    sheet.get_by_role("button", name="✓ Сохранить").click()
-
     alert = sheet.get_by_role("alert")
-    expect(alert).to_contain_text("Сервер не принял запись")
+    with mini_app.expect_status(409):
+        sheet.get_by_role("button", name="✓ Сохранить").click()
+        expect(alert).to_contain_text("Сервер не принял запись")
     expect(alert).to_contain_text("Возврат больше остатка: осталось 50000")
     expect(sheet).to_be_visible()
     person = _person(mini_app, "Азиз")
@@ -226,15 +222,15 @@ def test_delete_operation(mini_app):
 def test_delete_issue_with_returns_refused(mini_app):
     """Выдачу, по которой уже есть возврат, сервис не удаляет (409): текст словаря и текст сервиса внизу карточки,
     в базе ничего не изменилось."""
-    mini_app.expect_status(409)
     _open(mini_app)
     page = mini_app.page
     page.on("dialog", lambda dialog: dialog.accept())
     _open_person(mini_app, "Тимур")
 
-    page.get_by_role("button", name="Удалить: Дал в долг, −2 000 000 UZS").click()
     alert = page.get_by_role("alert")
-    expect(alert).to_contain_text("Сервер не дал удалить")
+    with mini_app.expect_status(409):
+        page.get_by_role("button", name="Удалить: Дал в долг, −2 000 000 UZS").click()
+        expect(alert).to_contain_text("Сервер не дал удалить")
     expect(alert).to_contain_text("По долгу уже погашено 500000")
     person = _person(mini_app, "Тимур")
     assert person["they_owe"] == {"UZS": 1_500_000, "USD": 100}
@@ -247,9 +243,9 @@ def test_home_block_equals_tab_totals(mini_app):
     mini_app.seed()
     mini_app.open_app()
     page = mini_app.page
-    they_home = page.locator('[data-debts="they_owe"]')
-    expect(they_home).to_contain_text("+1 700 000 UZS")
-    home = _amounts(they_home.inner_text()) + _amounts(page.locator('[data-debts="i_owe"]').inner_text())
+    block = page.get_by_role("region", name="Долги")
+    expect(block).to_contain_text("+1 700 000 UZS")
+    home = _amounts(block.inner_text())
 
     mini_app.open_debts_tab()
     tab = _amounts(page.get_by_role("region", name="Итого по валютам").inner_text())
