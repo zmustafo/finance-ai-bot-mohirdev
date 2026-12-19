@@ -1060,7 +1060,8 @@ async def test_delete_issue_or_debt_with_repayments_is_refused(sessions, fresh_e
 @pytest.mark.anyio
 async def test_delete_old_debt_without_issue_link_follows_same_rule(sessions, fresh_engine):
     """Защищает: старый долг без связи issue удаляется по тому же правилу: ничего не погашено — скрыт; в строке
-    paid_amount больше 0, пусть и без связей, — отказ, в базе ничего не меняется (ДОПУЩЕНИЕ, вопрос 40)."""
+    paid_amount больше 0, пусть и без связей, — отказ, в базе ничего не меняется
+    (вопрос 40, подтверждено владельцем 17.12)."""
     async with sessions() as session:  # строки, как их оставил бот v0.9.0, до переноса
         empty = Debt(user_id=USER, direction="they_owe", person_name="Сардор", amount=Decimal("70000"),
                      paid_amount=0, currency="UZS", status="active")

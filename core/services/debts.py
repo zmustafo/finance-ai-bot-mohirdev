@@ -391,7 +391,7 @@ async def delete_operation(session: AsyncSession, *, user_id: int, transaction_i
 
 async def delete_debt(session: AsyncSession, *, user_id: int, debt_id: int) -> Debt:
     """DELETE /api/debts/{id} — как удаление его выдачи (F19). У старого долга без связи issue — то же правило
-    (ДОПУЩЕНИЕ, вопрос 40)."""
+    (вопрос 40, подтверждено владельцем 17.12)."""
     async with _one_transaction(session):
         issue = (await session.scalars(  # операция блокируется раньше долга
             select(Transaction).join(DebtLink, DebtLink.transaction_id == Transaction.id)
