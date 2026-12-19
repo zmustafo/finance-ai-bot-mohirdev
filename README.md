@@ -2,7 +2,7 @@
 
 <p align="center">
   Telegram-бот для учёта личных финансов: траты, доходы и долги — текстом или голосом, на русском или узбекском.<br>
-  <sub>Версия 0.15.2 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
+  <sub>Версия 0.15.3 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
 </p>
 
 <p align="center"><a href="https://zmustafo.github.io/finance-ai-bot-mohirdev/"><b>Живая ссылка: прототип «Долгов»</b></a> · <a href="#пилот-долги">Пилот «Долги»</a> · <a href="#часть-2-для-инженеров">Для инженеров</a> · <a href="docs/PRD.md">PRD</a></p>
@@ -21,7 +21,7 @@
 - **Что это и для кого** — Telegram-бот и Mini App для учёта личных финансов; ими пользуются владелец и его знакомые, вместе 5–8 человек ([docs/PRD.md](docs/PRD.md), раздел 3). На интенсиве — пилот «Долги»: [требования](docs/PRD.md), [этапы](docs/STAGES.md), [дизайн](docs/design/README.md).
 - **Что сделано** — [таблица ниже](#что-сделано-на-интенсиве): до интенсива, на интенсиве и что ещё не сделано; этапы 0, 1а и 1б приняты владельцем 17.12, этапы 2, 3 и 4 — 19.12: «Этапы 2, 3 и 4 принимаю»; метка `v0.15.0` поставлена после его слова — вывод помощника владельца, ДОПУЩЕНИЕ ([docs/STAGES.md](docs/STAGES.md); [docs/decisions.md](docs/decisions.md), 19.12, «Этапы 2, 3 и 4 приняты владельцем…»).
 - **Как проверить** — [живая ссылка](https://zmustafo.github.io/finance-ai-bot-mohirdev/): прототип экрана «Долги» и снимки настоящего Mini App на вымышленных данных, GitHub Pages, это не работающий бот; [снимки](#что-умеет-бот) и [пары «было / стало»](#было-и-стало) — ниже; запустить у себя — [«Демо-данные»](#демо-данные); тесты — [«Тесты»](#тесты).
-- **Решения и выпуски** — [docs/decisions.md](docs/decisions.md): 116 записей в формате Why / Rejected / Revisit when, новые сверху; [docs/lessons.md](docs/lessons.md): ошибки и правила; [CHANGELOG.md](CHANGELOG.md) и [метки](https://github.com/zmustafo/finance-ai-bot-mohirdev/tags) `vX.Y.Z`.
+- **Решения и выпуски** — [docs/decisions.md](docs/decisions.md): 117 записей в формате Why / Rejected / Revisit when, новые сверху; [docs/lessons.md](docs/lessons.md): ошибки и правила; [CHANGELOG.md](CHANGELOG.md) и [метки](https://github.com/zmustafo/finance-ai-bot-mohirdev/tags) `vX.Y.Z`.
 - **Журнал работы с ИИ** — [ai-log/raw/](ai-log/raw/): точные промпты, их пишет хук; [ai-log/sessions/](ai-log/sessions/): оценки агента по рубрике; [PROGRESS.md](ai-log/PROGRESS.md), [LEARNING.md](ai-log/LEARNING.md), [COSTS.md](ai-log/COSTS.md); как готовились и как оценены промпты — [«Как готовились промпты»](#как-готовились-промпты).
 - **PORTFOLIO** — [PORTFOLIO.md](PORTFOLIO.md); откуда текст и какие места правлены после ответа владельца «PORTFOLIO да» — [docs/decisions.md](docs/decisions.md), 19.12, «`PORTFOLIO.md` — текст, на который владелец сказал «да»…» и «Правки текста `PORTFOLIO.md` после ответа…».
 
@@ -319,7 +319,7 @@ py -3.12 -m venv .venv
 
 Стенд состояний экрана «Долги» — `scripts/screen_states.py`: собранный Mini App на подменённом API (ответы — `scripts/fixtures/screen_states.json`), Edge без окна; сервер API и база не нужны. Все состояния в обеих темах на ru и uz, снимки — в папку: `.venv\Scripts\python scripts\screen_states.py --all --out <папка>`; упал хоть один прогон — код 1.
 
-Последний прогон — 19.12.2026, на коде выпуска 0.15.1 — коммит `bde3b0d`, дальше менялись только записи, в выпуске 0.15.2 — тоже только записи ([docs/decisions.md](docs/decisions.md), 19.12, «Выпуск 0.15.2 — только записи…»); на Windows 11, Python 3.11, в Git Bash: `.venv/Scripts/python -m pytest` из корня репо — тесты `tests/` и `scripts/` вместе — 597 passed, 2 warnings за 14 мин 59 с (оба предупреждения — DeprecationWarning библиотек websockets и uvicorn; 31 браузерный тест прошёл в Edge, тест обвязки — без браузера); запускался с `PYTHONUTF8=1 FINANCE_TEST_DB_SUFFIX=_p35` и `-p no:cacheprovider -rfEXs --tb=short`, в PowerShell это `.venv\Scripts\python -m pytest`; на 0.15.0 — в 0.15.1 код Mini App, замера и стенда не менялся: `.venv/Scripts/python -m unittest discover -s scripts` — 58 tests OK; `scripts/metric.py` — код 0, ошибок «после» — 0 из 5; стенд `--all` — 116 прогонов, 0 упало; `npm run build` — без ошибок. На 0.15.2 — `.venv/Scripts/python -m pytest tests/test_health.py` — 1 passed (тест читает `VERSION`), `.venv/Scripts/python -m unittest discover -s scripts` — 58 tests OK.
+Последний прогон — 19.12.2026, на коде выпуска 0.15.1 — коммит `bde3b0d`, дальше менялись только записи, в выпусках 0.15.2 и 0.15.3 — тоже только записи ([docs/decisions.md](docs/decisions.md), 19.12, «Выпуск 0.15.2 — только записи…»); на Windows 11, Python 3.11, в Git Bash: `.venv/Scripts/python -m pytest` из корня репо — тесты `tests/` и `scripts/` вместе — 597 passed, 2 warnings за 14 мин 59 с (оба предупреждения — DeprecationWarning библиотек websockets и uvicorn; 31 браузерный тест прошёл в Edge, тест обвязки — без браузера); запускался с `PYTHONUTF8=1 FINANCE_TEST_DB_SUFFIX=_p35` и `-p no:cacheprovider -rfEXs --tb=short`, в PowerShell это `.venv\Scripts\python -m pytest`; на 0.15.0 — в 0.15.1 код Mini App, замера и стенда не менялся: `.venv/Scripts/python -m unittest discover -s scripts` — 58 tests OK; `scripts/metric.py` — код 0, ошибок «после» — 0 из 5; стенд `--all` — 116 прогонов, 0 упало; `npm run build` — без ошибок. На 0.15.2 и 0.15.3 — `.venv/Scripts/python -m pytest tests/test_health.py` — 1 passed (тест читает `VERSION`), `.venv/Scripts/python -m unittest discover -s scripts` — 58 tests OK.
 
 ## Перенос старых записей — для владельца
 
@@ -346,9 +346,9 @@ py -3.12 -m venv .venv
 - Два независимых проверяющих — тоже сессии Claude — оценивают черновик по рубрике раздела 3 [AGENTS.md](AGENTS.md); промпт уходит, когда по всем четырём критериям 5.
 - Агент, который работает в репо, ставит промпту свою оценку в конце ответа; спорное идёт разработчику вопросом.
 - [ai-log/raw/](ai-log/raw/) — точная запись каждого промпта, её пишет хук; [ai-log/sessions/](ai-log/sessions/) — оценки агента по той же рубрике: оценён готовый промпт, который сессия-помощник довела по рубрике до отправки, а не первое слово разработчика.
-- Из 44 промптов в [ai-log/sessions/](ai-log/sessions/) у 36 агент оценил хотя бы один критерий ниже 5; промпты считаны по строкам `**Score:**`, как в `scripts/prompt_stats.py`; оценки по критериям — [ai-log/PROGRESS.md](ai-log/PROGRESS.md).
+- Из 45 промптов в [ai-log/sessions/](ai-log/sessions/) у 36 агент оценил хотя бы один критерий ниже 5; промпты считаны по строкам `**Score:**`, как в `scripts/prompt_stats.py`; оценки по критериям — [ai-log/PROGRESS.md](ai-log/PROGRESS.md).
 - Журнал ведётся с 17.12.2026: первая запись в [ai-log/raw/](ai-log/raw/) — 17.12, 00:12; в `git log` файл с ней — с 17.12 (`e9816e5`).
-- Слово владельца в решениях: в 27 заголовках записей [docs/decisions.md](docs/decisions.md) из 116 названы слово, ответ, указание или «да» владельца — в том числе там, где запись — вывод помощника владельца из его слов; «не слово владельца» не в счёт; команда подсчёта — в записи 19.12 «Как в репозитории показана роль владельца…».
+- Слово владельца в решениях: в 28 заголовках записей [docs/decisions.md](docs/decisions.md) из 117 названы слово, ответ, указание или «да» владельца — в том числе там, где запись — вывод помощника владельца из его слов; «не слово владельца» не в счёт; команда подсчёта — в записи 19.12 «Как в репозитории показана роль владельца…».
 
 ## Документы
 
