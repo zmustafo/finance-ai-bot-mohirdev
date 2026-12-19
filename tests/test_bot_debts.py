@@ -90,7 +90,7 @@ async def test_debt_from_parse_refused_by_service(bot_db, fresh_engine, person, 
     (bot_debts.handle_person_expense, PersonDebt.waiting_expense_amount),
 ])
 @pytest.mark.parametrize("kind", ["voice", "photo", "sticker"])
-async def test_amount_not_text_keeps_waiting(handler, waiting, kind):
+async def test_amount_not_text_keeps_waiting(bot_db, handler, waiting, kind):  # язык ответа — из users
     state = FSMContext(storage=MemoryStorage(),
                        key=StorageKey(bot_id=1, chat_id=SCENARIO_USER, user_id=SCENARIO_USER))
     await state.set_state(waiting)
@@ -281,7 +281,8 @@ async def test_amount_accepted(bot_db, fresh_engine, side, text, amount):
 
 
 @pytest.mark.parametrize("side", ["income", "expense"])
-@pytest.mark.parametrize("text", ["1e3", "abc", "0", "-5", "NaN", "1.005", "Infinity", "12,50,0"])
+@pytest.mark.parametrize("text", ["1e3", "abc", "0", "-5", "NaN", "1.005", "Infinity", "12,50,0",
+                                  "0,500", "1234,567"])  # запятая тысяч — только после 1–3 цифр без ведущего нуля
 async def test_amount_refused_keeps_waiting(bot_db, fresh_engine, side, text):
     state = await open_side(side)
     waiting = await state.get_state()
@@ -409,13 +410,14 @@ def list_text(message: MagicMock) -> str:
 
 
 async def open_card(state: FSMContext, idx: int) -> str:
-    callback = pressed(f"person:view:{idx}")
+    """Кнопка человека из последнего показанного списка: номер и метка этого списка."""
+    callback = pressed(f"person:view:{idx}:{(await state.get_data())['ver']}")
     await bot_debts.handle_person_callback(callback, state)
     return said(callback)
 
 
 def card_index(message: MagicMock, name: str) -> int:
-    return next(int(data.rsplit(":", 1)[1]) for text, data in buttons(message) if name in text)
+    return next(int(data.split(":")[2]) for text, data in buttons(message) if name in text)
 
 
 async def test_debts_totals_one_line_per_currency(bot_db, scenario_sessions):
@@ -514,3 +516,74 @@ async def test_menu_button_on_debt_step_not_taken(step, button):
 
     assert await taken(button) == []
     assert await taken("100") != []  # сумма или текст на шаге — по-прежнему шагу долгов
+
+
+def markup_data(mock: AsyncMock) -> list[str]:
+    """callback_data кнопок последнего ответа или правки."""
+    markup = mock.call_args.kwargs["reply_markup"]
+    return [b.callback_data for row in markup.inline_keyboard for b in row]
+
+
+async def test_old_message_button_after_new_list_asks_to_reopen(bot_db, scenario_sessions):
+    # карточка открыта, затем /debts с другим составом: кнопки старого сообщения не открывают другого человека
+    await give(scenario_sessions, "they_owe", "100", "USD")
+    state = person_state()
+    old_list = markup_data((await show_list(state)).answer)
+    card = pressed(old_list[0])
+    await bot_debts.handle_person_callback(card, state)
+    old_income = next(data for data in markup_data(card.message.edit_text) if data.startswith("person:income:"))
+    await give(scenario_sessions, "they_owe", "5", "USD", person="Азиз")  # по алфавиту встаёт первым
+    await show_list(state)
+
+    for data in (old_income, old_list[0]):
+        callback = pressed(data)
+        await bot_debts.handle_person_callback(callback, state)
+
+        assert "/debts заново" in callback.answer.call_args.args[0]
+        callback.message.edit_text.assert_not_called()
+    assert await state.get_state() is None
+
+
+async def uz_user(sessions) -> dict:
+    async with sessions() as session:
+        session.add(User(telegram_id=SCENARIO_USER, lang="uz"))
+        await session.commit()
+    return bot_debts._T["uz"]
+
+
+@pytest.mark.parametrize("side, written", [("income", "issued_income"), ("expense", "issued_expense")])
+async def test_uz_income_expense_steps_from_dictionary(bot_db, scenario_sessions, side, written):
+    uz = await uz_user(scenario_sessions)
+    state = person_state()
+    await give(scenario_sessions, "they_owe", "100", "USD")
+    await show_list(state)
+    start = pressed(f"person:{side}:0:{(await state.get_data())['ver']}")
+    await bot_debts.handle_person_callback(start, state)
+    wrong, right = typed("abc"), typed("10")
+    await amount_handler(side)(wrong, state)
+    await amount_handler(side)(right, state)
+    nudge = typed("что-то")
+    await bot_debts.handle_currency_step_message(nudge, state)
+    callback = pressed("pdebt:cur:UZS")
+    await bot_debts.handle_person_debt_callback(callback, state)
+
+    step = said(start)
+    assert uz[f"step_{side}"].format(name="Сардор") == step
+    assert wrong.answer.call_args.args[0] == uz["amount_bad"]
+    assert right.answer.call_args.args[0] == uz["pick_currency"].format(amount="10")
+    assert (uz["cancel"], "pdebt:cancel") in buttons(right)
+    assert nudge.answer.call_args.args[0] == uz["currency_button"]
+    assert said(callback).startswith(uz[written].split("{")[0])
+    assert "Записано" not in said(callback) and "Введи" not in step
+
+
+async def test_uz_cancel_and_stale_from_dictionary(bot_db, scenario_sessions):
+    uz = await uz_user(scenario_sessions)
+    state = await open_side("income")
+    cancel, stale = pressed("pdebt:cancel"), pressed("pdebt:cur:UZS")
+
+    await bot_debts.handle_person_debt_callback(cancel, state)
+    await bot_debts.handle_person_debt_callback(stale, state)
+
+    assert said(cancel) == uz["cancelled"]
+    assert said(stale) == uz["stale"]

@@ -14,25 +14,27 @@ def confirm_keyboard(item_type: str = "transaction") -> InlineKeyboardMarkup:
     ])
 
 
-def person_list_keyboard(people: list) -> InlineKeyboardMarkup:
-    """Список людей (Person сервиса долгов): имя и остатки по валютам, без суммирования; кнопка несёт номер."""
+def person_list_keyboard(people: list, ver: str) -> InlineKeyboardMarkup:
+    """Список людей (Person сервиса долгов): имя и остатки по валютам, без суммирования; кнопка несёт номер
+    и метку списка ver."""
     buttons = []
     for idx, person in enumerate(people):
         totals = " · ".join(f"{'📥' if direction == 'they_owe' else '📤'} {format_amount(left, currency)}"
                             for (direction, currency), left in sorted(person.totals.items()) if left > 0)
         sign = "📤" if person.totals and all(d == "i_owe" for d, _ in person.totals) else "📥"
         buttons.append([InlineKeyboardButton(text=f"{sign} {person.name} | {totals or '0'}",
-                                             callback_data=f"person:view:{idx}")])
+                                             callback_data=f"person:view:{idx}:{ver}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def person_action_keyboard(idx: int, income: str = "📥 Приход", expense: str = "📤 Расход",
+def person_action_keyboard(idx: int, ver: str, income: str = "📥 Приход", expense: str = "📤 Расход",
                            back: str = "◀️ Назад") -> InlineKeyboardMarkup:
-    """Действия с человеком: Приход / Расход / Назад; подписи — готовые строки на языке пользователя."""
+    """Действия с человеком: Приход / Расход / Назад; номер и метка списка ver — как на кнопке списка; подписи —
+    готовые строки на языке пользователя."""
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text=income, callback_data=f"person:income:{idx}"),
-            InlineKeyboardButton(text=expense, callback_data=f"person:expense:{idx}"),
+            InlineKeyboardButton(text=income, callback_data=f"person:income:{idx}:{ver}"),
+            InlineKeyboardButton(text=expense, callback_data=f"person:expense:{idx}:{ver}"),
         ],
         [InlineKeyboardButton(text=back, callback_data="person:list")],
     ])
@@ -58,18 +60,19 @@ def credit_action_keyboard(credit_id: int) -> InlineKeyboardMarkup:
     ])
 
 
-_PERSON_CANCEL = InlineKeyboardButton(text="❌ Отмена", callback_data="pdebt:cancel")
+def _person_cancel(cancel: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=cancel, callback_data="pdebt:cancel")
 
 
-def person_cancel_keyboard() -> InlineKeyboardMarkup:
-    """«Приход» и «Расход», шаг суммы: только «Отмена»."""
-    return InlineKeyboardMarkup(inline_keyboard=[[_PERSON_CANCEL]])
+def person_cancel_keyboard(cancel: str = "❌ Отмена") -> InlineKeyboardMarkup:
+    """«Приход» и «Расход», шаг суммы: только «Отмена» (подпись — на языке пользователя)."""
+    return InlineKeyboardMarkup(inline_keyboard=[[_person_cancel(cancel)]])
 
 
-def person_currency_keyboard(currencies: list[str]) -> InlineKeyboardMarkup:
+def person_currency_keyboard(currencies: list[str], cancel: str = "❌ Отмена") -> InlineKeyboardMarkup:
     """«Приход» и «Расход», шаг валюты: валюты в данном порядке и «Отмена». Префикс pdebt:, не person:
     (там третья часть — номер человека)."""
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=code, callback_data=f"pdebt:cur:{code}") for code in currencies],
-        [_PERSON_CANCEL],
+        [_person_cancel(cancel)],
     ])

@@ -1,4 +1,5 @@
 import re
+import secrets
 from datetime import datetime
 from decimal import Decimal
 from html import escape
@@ -23,7 +24,8 @@ from db.repositories.user_repo import UserRepository
 
 router = Router()
 
-# ── Тексты /debts и карточки человека по users.lang; узбекские — подряд, чтобы владелец прочитал и поправил ──
+# ── Тексты раздела долгов по users.lang: /debts, карточка, «Приход» и «Расход»; узбекские — подряд, чтобы владелец
+# прочитал и поправил. {name} — имя (уже экранировано), {shown}, {owed}, {left} — суммы, {codes} — валюты ──
 _T = {
     "ru": {
         "empty": "🤝 Долгов пока нет.",
@@ -38,6 +40,25 @@ _T = {
         "income": "📥 Приход",
         "expense": "📤 Расход",
         "back": "◀️ Назад",
+        "cancel": "❌ Отмена",
+        "step_income": "📥 <b>Получил от {name}</b>\n\nВведи сумму:",
+        "step_expense": "📤 <b>Дал {name}</b>\n\nВведи сумму:",
+        "amount_text": "❌ Введи сумму текстом:",
+        "amount_bad": "❌ Введи сумму числом больше 0, до двух знаков после точки, например 12.50:",
+        "pick_currency": "💰 Сумма {amount} — выбери валюту:",
+        "currency_button": "Выбери валюту кнопкой или нажми «Отмена»:",
+        "repaid_income": "✅ Записано! {name} вернул <b>{shown}</b>\n📌 {status}",
+        "repaid_expense": "✅ Записано! Отдал {name} <b>{shown}</b>\n📌 {status}",
+        "left": "Остаток: <b>{left}</b>",
+        "closed": "Долг закрыт ✅",
+        "issued_income": "✅ Записано! Получил от {name} <b>{shown}</b>\n📤 Я должен {name}: <b>{owed}</b>",
+        "issued_expense": "✅ Записано! Дал {name} <b>{shown}</b>\n📥 {name} должен мне: <b>{owed}</b>",
+        "untouched_income": "\nℹ️ {name} должен мне в {codes} — этот долг не тронут: валюты не складываются",
+        "untouched_expense": "\nℹ️ Я должен {name} в {codes} — этот долг не тронут: валюты не складываются",
+        "refused": "❌ {error}\nВыбери другую валюту или нажми «Отмена».",
+        "cancelled": "Отменено, ничего не записано.",
+        "busy": "⏳ Уже записываю…",
+        "stale": "⏳ Шаг устарел — начни заново: /debts",
     },
     "uz": {
         "empty": "🤝 Hozircha qarzlar yo'q.",
@@ -52,6 +73,25 @@ _T = {
         "income": "📥 Kirim",
         "expense": "📤 Chiqim",
         "back": "◀️ Orqaga",
+        "cancel": "❌ Bekor qilish",
+        "step_income": "📥 <b>Kirim: {name}</b>\n\nSummani kiriting:",
+        "step_expense": "📤 <b>Chiqim: {name}</b>\n\nSummani kiriting:",
+        "amount_text": "❌ Summani matn bilan kiriting:",
+        "amount_bad": "❌ Summani 0 dan katta son bilan kiriting, nuqtadan keyin ko'pi bilan ikki raqam, masalan 12.50:",
+        "pick_currency": "💰 Summa {amount} — valyutani tanlang:",
+        "currency_button": "Valyutani tugma bilan tanlang yoki «Bekor qilish»ni bosing:",
+        "repaid_income": "✅ Yozildi! {name} qaytardi: <b>{shown}</b>\n📌 {status}",
+        "repaid_expense": "✅ Yozildi! Qaytardim — {name}: <b>{shown}</b>\n📌 {status}",
+        "left": "Qoldiq: <b>{left}</b>",
+        "closed": "Qarz yopildi ✅",
+        "issued_income": "✅ Yozildi! Oldim — {name}: <b>{shown}</b>\n📤 Men qarzdorman — {name}: <b>{owed}</b>",
+        "issued_expense": "✅ Yozildi! Berdim — {name}: <b>{shown}</b>\n📥 {name} menga qarzdor: <b>{owed}</b>",
+        "untouched_income": "\nℹ️ {name} menga {codes} da qarzdor — bu qarzga tegilmadi: valyutalar qo'shilmaydi",
+        "untouched_expense": "\nℹ️ Men {name} oldida {codes} da qarzdorman — bu qarzga tegilmadi: valyutalar qo'shilmaydi",
+        "refused": "❌ {error}\nBoshqa valyutani tanlang yoki «Bekor qilish»ni bosing.",
+        "cancelled": "Bekor qilindi, hech narsa yozilmadi.",
+        "busy": "⏳ Yozyapman…",
+        "stale": "⏳ Qadam eskirgan — qaytadan boshlang: /debts",
     },
 }
 _SIGNS = {"they_owe": "📥", "i_owe": "📤"}
@@ -107,6 +147,11 @@ async def _lang(session, user_id: int) -> dict:
     return _T.get(user.lang if user else "ru", _T["ru"])
 
 
+async def _texts(user_id: int) -> dict:
+    async with async_session_maker() as session:
+        return await _lang(session, user_id)
+
+
 def _totals_lines(totals: dict, t: dict) -> list[str]:
     """Строка на каждую пару «направление, валюта» с остатком: валюты не складываются; порядок — CURRENCIES,
     старые коды — после них."""
@@ -117,12 +162,14 @@ def _totals_lines(totals: dict, t: dict) -> list[str]:
 
 
 async def _show_persons_list(user_id: int, target: Message | CallbackQuery, state: FSMContext | None):
-    """Список людей из list_people; имена по номерам кнопок — в данных состояния (без state — не сохраняются)."""
+    """Список людей из list_people; имена по номерам кнопок и метка этого списка ver — в данных состояния (без state —
+    не сохраняются). Метка на каждой кнопке: кнопка старого сообщения после нового /debts не откроет другого человека."""
     async with async_session_maker() as session:
         t = await _lang(session, user_id)
         people = await list_people(session, user_id=user_id)
+    ver = secrets.token_hex(4)
     if state is not None:
-        await state.update_data(people=[person.name for person in people])
+        await state.update_data(people=[person.name for person in people], ver=ver)
 
     reply = target.message.edit_text if isinstance(target, CallbackQuery) else target.answer
     if not people:
@@ -133,7 +180,7 @@ async def _show_persons_list(user_id: int, target: Message | CallbackQuery, stat
             for key, left in person.totals.items():
                 totals[key] = totals.get(key, 0) + left
         text = "\n".join([t["title"], "", *_totals_lines(totals, t), "", t["choose"]])
-        await reply(text, parse_mode="HTML", reply_markup=person_list_keyboard(people))
+        await reply(text, parse_mode="HTML", reply_markup=person_list_keyboard(people, ver))
     if isinstance(target, CallbackQuery):
         await target.answer()
 
@@ -164,12 +211,14 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
         await _show_persons_list(user_id, callback, state)
         return
 
-    # Человек — из списка, сохранённого при показе: база могла измениться, номер кнопки — нет
-    names = (await state.get_data()).get("people") or []
+    # Человек — из списка, сохранённого при показе: база могла измениться, номер кнопки — нет. Метка списка на кнопке
+    # (person:<действие>:<номер>:<метка>) — та же, что в состоянии, иначе кнопка от другого, старого списка
+    data = await state.get_data()
+    names = data.get("people") or []
     idx = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else len(names)
-    if idx >= len(names):
-        async with async_session_maker() as session:
-            t = await _lang(session, user_id)
+    ver = parts[3] if len(parts) > 3 else ""
+    t = await _texts(user_id)
+    if idx >= len(names) or ver != data.get("ver", ""):
         await callback.answer(t["reopen"], show_alert=True)
         return
     person_name = names[idx]
@@ -177,39 +226,25 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
     # ── Просмотр человека ─────────────────────────────────
     if action == "view":
         async with async_session_maker() as session:
-            t = await _lang(session, user_id)
             person = next((p for p in await list_people(session, user_id=user_id) if p.name == person_name),
                           Person(person_name, {}, {}, ()))
             history = await person_history(session, user_id=user_id, person_name=person_name)
         await callback.message.edit_text(
             _card_text(person, history, t), parse_mode="HTML",
-            reply_markup=person_action_keyboard(idx, t["income"], t["expense"], t["back"]),
+            reply_markup=person_action_keyboard(idx, ver, t["income"], t["expense"], t["back"]),
         )
         await callback.answer()
         return
 
-    # ── Приход: человек вернул деньги ─────────────────────
-    if action == "income":
-        await state.set_state(PersonDebt.waiting_income_amount)
+    # ── Приход (человек вернул деньги) и Расход (я дал деньги) ──
+    if action in _REPAYS:
+        await state.set_state(PersonDebt.waiting_income_amount if action == "income"
+                              else PersonDebt.waiting_expense_amount)
         await state.set_data({"person_name": person_name})  # без суммы и валюты прошлого, брошенного шага
         await callback.message.edit_text(
-            f"📥 <b>Получил от {escape(person_name)}</b>\n\n"
-            "Введи сумму:",
+            t[f"step_{action}"].format(name=escape(person_name)),
             parse_mode="HTML",
-            reply_markup=person_cancel_keyboard(),
-        )
-        await callback.answer()
-        return
-
-    # ── Расход: я дал деньги ──────────────────────────────
-    if action == "expense":
-        await state.set_state(PersonDebt.waiting_expense_amount)
-        await state.set_data({"person_name": person_name})
-        await callback.message.edit_text(
-            f"📤 <b>Дал {escape(person_name)}</b>\n\n"
-            "Введи сумму:",
-            parse_mode="HTML",
-            reply_markup=person_cancel_keyboard(),
+            reply_markup=person_cancel_keyboard(t["cancel"]),
         )
         await callback.answer()
         return
@@ -220,15 +255,16 @@ async def handle_person_callback(callback: CallbackQuery, state: FSMContext):
 # «Приход» гасит «мне должны», «Расход» — «я должен»; без остатка в валюте — новый долг встречного направления
 _REPAYS = {"income": "they_owe", "expense": "i_owe"}
 _ISSUES = {"income": "i_owe", "expense": "they_owe"}
-_TITLES = {"income": "Приход", "expense": "Расход"}
+_TITLES = {"income": "Приход", "expense": "Расход"}  # описание операции в базе, не текст ответа
 _AMOUNT = re.compile(r"\d{1,13}(\.\d{1,2})?")  # как у сервиса: до 13 цифр до точки и до двух после
 
 
 def _parse_amount(text: str) -> str | None:
     """Сумма текстом: «12,5», «12.50», «50 000», «50,000» — строка для Decimal; иначе None (1e3, NaN, 0, −5, три
-    знака). Запятая и ровно три цифры после — разделитель тысяч, иначе — дробная часть."""
+    знака). Запятая — разделитель тысяч, только если перед ней 1–3 цифры без ведущего нуля и после ровно три:
+    «0,500» и «1234,567» — дробь с тремя знаками, отказ, а не сумма в 1000 раз больше."""
     text = re.sub(r"\s", "", text)
-    text = text.replace(",", "") if re.fullmatch(r"\d+,\d{3}", text) else text.replace(",", ".")
+    text = text.replace(",", "") if re.fullmatch(r"[1-9]\d{0,2},\d{3}", text) else text.replace(",", ".")
     return text if _AMOUNT.fullmatch(text) and Decimal(text) > 0 else None
 
 
@@ -238,26 +274,27 @@ def _open_currencies(totals: dict, direction: str) -> list[str]:
 
 
 async def _take_amount(message: Message, state: FSMContext, side: str) -> None:
+    t = await _texts(message.from_user.id)
     if message.text is None:  # голос, фото, стикер — ждём сумму дальше
-        await message.answer("❌ Введи сумму текстом:")
+        await message.answer(t["amount_text"])
         return
     amount = _parse_amount(message.text)
     if amount is None:
-        await message.answer("❌ Введи сумму числом больше 0, до двух знаков после точки, например 12.50:")
+        await message.answer(t["amount_bad"])
         return
     person_name = (await state.get_data())["person_name"]
     await state.update_data(side=side, amount=amount)
     await state.set_state(PersonDebt.waiting_currency)
-    await message.answer(f"💰 Сумма {amount} — выбери валюту:",
-                         reply_markup=await _currency_markup(message.from_user.id, person_name, side))
+    await message.answer(t["pick_currency"].format(amount=amount),
+                         reply_markup=await _currency_markup(message.from_user.id, person_name, side, t))
 
 
-async def _currency_markup(user_id: int, person_name: str, side: str):
+async def _currency_markup(user_id: int, person_name: str, side: str, t: dict):
     """Кнопки валют: сначала те, где у человека есть остаток к погашению, затем остальные."""
     async with async_session_maker() as session:
         totals = await debt_totals(session, user_id=user_id, person_name=person_name)
     first = _open_currencies(totals, _REPAYS[side])
-    return person_currency_keyboard(first + [c for c in CURRENCIES if c not in first])
+    return person_currency_keyboard(first + [c for c in CURRENCIES if c not in first], t["cancel"])
 
 
 @router.message(PersonDebt.waiting_income_amount, ~F.text.in_(MENU_TEXTS))
@@ -276,12 +313,14 @@ async def handle_person_expense(message: Message, state: FSMContext):
 async def handle_currency_step_message(message: Message, state: FSMContext):
     """Текст, голос или фото на шаге валюты: не в разбор ИИ, а просьба нажать кнопку; шаг и сумма те же."""
     data = await state.get_data()
-    await message.answer("Выбери валюту кнопкой или нажми «Отмена»:",
-                         reply_markup=await _currency_markup(message.from_user.id, data["person_name"], data["side"]))
+    t = await _texts(message.from_user.id)
+    await message.answer(t["currency_button"],
+                         reply_markup=await _currency_markup(message.from_user.id, data["person_name"], data["side"], t))
 
 
-async def _write(user_id: int, person_name: str, side: str, amount: str, currency: str) -> str:
-    """Пишет «Приход» или «Расход» сервисом долгов; возвращает ответ (HTML). Отказ сервиса — DebtServiceError."""
+async def _write(user_id: int, person_name: str, side: str, amount: str, currency: str, t: dict) -> str:
+    """Пишет «Приход» или «Расход» сервисом долгов; возвращает ответ (HTML) на языке t. Отказ сервиса —
+    DebtServiceError."""
     repays = _REPAYS[side]
     name = escape(person_name)
     shown = format_amount(Decimal(amount), currency)
@@ -291,21 +330,16 @@ async def _write(user_id: int, person_name: str, side: str, amount: str, currenc
             await repay_debts(session, user_id=user_id, direction=repays, person_name=person_name,
                               amount=amount, currency=currency, description=_TITLES[side])
             left = (await debt_totals(session, user_id=user_id, person_name=person_name)).get((repays, currency))
-            head = f"{name} вернул" if side == "income" else f"Отдал {name}"
-            status = f"Остаток: <b>{format_amount(left, currency)}</b>" if left else "Долг закрыт ✅"
-            return f"✅ Записано! {head} <b>{shown}</b>\n📌 {status}"
+            status = t["left"].format(left=format_amount(left, currency)) if left else t["closed"]
+            return t[f"repaid_{side}"].format(name=name, shown=shown, status=status)
         issues = _ISSUES[side]
         await issue_debt(session, user_id=user_id, direction=issues, person_name=person_name,
                          amount=amount, currency=currency, description=_TITLES[side])
         owed = (await debt_totals(session, user_id=user_id, person_name=person_name))[(issues, currency)]
-    if side == "income":
-        text = f"✅ Записано! Получил от {name} <b>{shown}</b>\n📤 Я должен {name}: <b>{format_amount(owed, currency)}</b>"
-    else:
-        text = f"✅ Записано! Дал {name} <b>{shown}</b>\n📥 {name} должен мне: <b>{format_amount(owed, currency)}</b>"
+    text = t[f"issued_{side}"].format(name=name, shown=shown, owed=format_amount(owed, currency))
     untouched = _open_currencies(totals, repays)
     if untouched:
-        whose = f"{name} должен мне" if side == "income" else f"Я должен {name}"
-        text += f"\nℹ️ {whose} в {escape(', '.join(untouched))} — этот долг не тронут: валюты не складываются"
+        text += t[f"untouched_{side}"].format(name=name, codes=escape(", ".join(untouched)))
     return text
 
 
@@ -314,30 +348,31 @@ async def handle_person_debt_callback(callback: CallbackQuery, state: FSMContext
     """Кнопки «Приход» и «Расход»: «Отмена» на шаге суммы или валюты и кнопка валюты."""
     if callback.data == "pdebt:cancel":
         await state.clear()
-        await callback.message.edit_text("Отменено, ничего не записано.", reply_markup=None)
+        await callback.message.edit_text((await _texts(callback.from_user.id))["cancelled"], reply_markup=None)
         await callback.answer()
         return
 
     data = await state.get_data()
     step = await state.get_state()
     if step == PersonDebt.writing.state:  # второе быстрое нажатие, пока первое пишет
-        await callback.answer("⏳ Уже записываю…")
+        await callback.answer((await _texts(callback.from_user.id))["busy"])
         return
     waiting = step == PersonDebt.waiting_currency.state
     if not waiting or not {"side", "amount", "person_name"} <= data.keys():
-        await callback.message.edit_text("⏳ Шаг устарел — начни заново: /debts", reply_markup=None)
+        await callback.message.edit_text((await _texts(callback.from_user.id))["stale"], reply_markup=None)
         await callback.answer()
         return
 
     currency = callback.data.split(":", 2)[2]
     # до первого обращения к базе: обновления разбираются параллельно, а здесь ещё нет точки переключения
     await state.set_state(PersonDebt.writing)
+    t = await _texts(callback.from_user.id)
     try:
-        text = await _write(callback.from_user.id, data["person_name"], data["side"], data["amount"], currency)
+        text = await _write(callback.from_user.id, data["person_name"], data["side"], data["amount"], currency, t)
     except DebtServiceError as error:  # база та же, шаг валюты снова: можно выбрать другую валюту или «Отмена»
         await state.set_state(PersonDebt.waiting_currency)
         await callback.message.answer(
-            f"❌ {escape(str(error))}\nВыбери другую валюту или нажми «Отмена».",
+            t["refused"].format(error=escape(str(error))),
             reply_markup=callback.message.reply_markup,
         )
         await callback.answer()
