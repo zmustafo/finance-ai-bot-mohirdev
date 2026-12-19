@@ -8,12 +8,15 @@ import { haptic } from '../../utils/haptic'
 
 /* Лист правки операции по прототипу docs/design/dolgi-prototype.html (editBody); перенесён из Person.tsx.
    Запрос — PUT /api/transactions/{id} (договор API, 4.5): только изменённые поля, type и currency не шлются.
-   Пределы суммы экран заранее не считает: отказ сервера — внизу листа (договор API, раздел 2). */
+   Пределы суммы экран заранее не считает: отказ 409 — внизу листа; 404 — лист закрывается, карточка сообщает
+   и перезагружается (договор API, раздел 2). */
 
 type Field = 'amount' | 'description' | 'date'
 type ApiError = { response?: { status?: number; data?: { detail?: unknown } } }
 
-export default function EditTxSheet({ tx, onClose, onSuccess }: { tx: PersonTx; onClose: () => void; onSuccess: () => void }) {
+export default function EditTxSheet({ tx, onClose, onSuccess, onGone }: {
+  tx: PersonTx; onClose: () => void; onSuccess: () => void; onGone: () => void
+}) {
   const { lang } = useAppContext()
   const t = translations[lang].debts
   const tp = translations[lang].debtsPerson
@@ -48,7 +51,7 @@ export default function EditTxSheet({ tx, onClose, onSuccess }: { tx: PersonTx; 
         const loc = (detail[0] as { loc?: unknown[] })?.loc
         const f = loc?.[loc.length - 1]
         setFieldErr(f === 'description' || f === 'date' ? f : 'amount')
-      } else if (r?.status === 404) setError({ text: tp.undoGone, detail: text })
+      } else if (r?.status === 404) { onGone(); return }
       else if (r?.status === 409) setError({ text: ts.errRefused, detail: text })
       else setError({ text: t.errConn })
       setSaving(false)

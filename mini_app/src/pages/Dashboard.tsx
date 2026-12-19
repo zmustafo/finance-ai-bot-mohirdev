@@ -708,9 +708,16 @@ export default function Dashboard() {
           {(() => {
             const bc = data.debts.by_currency
             const lines = (sums: Record<string, number>, sign: string) =>
-              sortCurrencies(Object.keys(sums).filter(c => sums[c] > 0)).map(c => `${sign}${fmtAmount(sums[c])} ${c}`)
-            const they = bc ? lines(bc.they_owe, '+') : data.debts.they_owe_me > 0 ? [`+${fmt(data.debts.they_owe_me)}`] : []
-            const me = bc ? lines(bc.i_owe, '−') : data.debts.i_owe > 0 ? [`-${fmt(data.debts.i_owe)}`] : []
+              sortCurrencies(Object.keys(sums).filter(c => sums[c] > 0)).map(c => ({ amt: `${sign}${fmtAmount(sums[c])}`, cur: c }))
+            const they = bc ? lines(bc.they_owe, '+') : data.debts.they_owe_me > 0 ? [{ amt: `+${fmt(data.debts.they_owe_me)}`, cur: '' }] : []
+            const me = bc ? lines(bc.i_owe, '−') : data.debts.i_owe > 0 ? [{ amt: `-${fmt(data.debts.i_owe)}`, cur: '' }] : []
+            // сумма и код валюты не разрываются, код мельче — как .tot-amt в debts.css; одинокий код читался как ещё одна строка
+            // shortcut: сумма от 100 млн в узкой ячейке вылезет за край, тогда — уменьшать шрифт по длине
+            const row = (color: string) => ({ amt, cur }: { amt: string; cur: string }) => (
+              <p key={amt + cur} style={{ fontSize: 16, fontWeight: 700, color, whiteSpace: 'nowrap' }}>
+                {amt}{cur && <> <span style={{ fontSize: 12, fontWeight: 600 }}>{cur}</span></>}
+              </p>
+            )
             return (they.length > 0 || me.length > 0) && (
             <motion.div
               initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
@@ -722,13 +729,13 @@ export default function Dashboard() {
                 {they.length > 0 && (
                   <div data-debts="they_owe" style={{ background: 'var(--green-bg)', border: '1px solid rgba(0,212,170,0.2)', borderRadius: 14, padding: 12 }}>
                     <p style={{ fontSize: 11, color: 'rgba(0,212,170,0.7)', marginBottom: 6 }}>{t.dashboard.theyOweMe}</p>
-                    {they.map(s => <p key={s} style={{ fontSize: 18, fontWeight: 700, color: 'var(--green)' }}>{s}</p>)}
+                    {they.map(row('var(--green)'))}
                   </div>
                 )}
                 {me.length > 0 && (
                   <div data-debts="i_owe" style={{ background: 'var(--red-bg)', border: '1px solid rgba(255,71,87,0.2)', borderRadius: 14, padding: 12 }}>
                     <p style={{ fontSize: 11, color: 'rgba(255,71,87,0.7)', marginBottom: 6 }}>{t.dashboard.iOwe}</p>
-                    {me.map(s => <p key={s} style={{ fontSize: 18, fontWeight: 700, color: 'var(--red)' }}>{s}</p>)}
+                    {me.map(row('var(--red)'))}
                   </div>
                 )}
               </div>

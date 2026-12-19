@@ -156,7 +156,8 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
       )}
       {editTx !== null && (
         <EditTxSheet tx={editTx} onClose={() => setEditTx(null)}
-          onSuccess={() => { setEditTx(null); load(true) }} />
+          onSuccess={() => { setEditTx(null); load(true) }}
+          onGone={() => { setEditTx(null); setDelMsg({ text: tp.undoGone }); load(true) }} />
       )}
       {reportOpen && (
         <ReportSheet personName={personName} txCount={data?.transactions.length ?? 0} onClose={() => setReportOpen(false)} />
