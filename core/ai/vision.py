@@ -39,7 +39,7 @@ async def parse_receipt(image_bytes: bytes, mime_type: str = "image/jpeg") -> di
     image_data = base64.standard_b64encode(image_bytes).decode("utf-8")
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.ai_model,
         max_tokens=512,
         messages=[
             {

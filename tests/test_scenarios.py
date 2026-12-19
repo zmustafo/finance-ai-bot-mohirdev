@@ -187,17 +187,16 @@ async def test_c2_take_50_usd(api, bot_db, monkeypatch):
          "главная": mini_app, "бот, /debts": totals({}, {"UZS": 100_000, "USD": 50})}
 
 
-@pytest.mark.xfail(strict=True, reason="С3: ИИ-разбор пишет «Азиз вернул 50 000» доходом, долг не уменьшается; "
-                                       "тип «возврат долга» в разборе — в бэклоге, в 0.12.0–0.14.0 его нет")
-async def test_c3_partial_return_by_text(api, bot_db, monkeypatch):
-    """С3: Азиз должен 200 000 сум и вернул 50 000 — сообщение и «✅ Записать»; остаток 150 000 в боте,
-    на вкладке и на главной, доход месяца прежний."""
+@pytest.mark.parametrize("voice", [False, True], ids=["text", "voice"])
+async def test_c3_partial_return_by_text(api, bot_db, monkeypatch, voice):
+    """С3: Азиз должен 200 000 сум и вернул 50 000 — сообщение (текстом или голосом) и «✅ Записать»; остаток
+    150 000 в боте, на вкладке и на главной, доход месяца прежний."""
     await bot_says(monkeypatch, debt("debt_gave", "Азиз", 200_000))
     income_before = (await main_screen(api))["summary"]["income"]
 
-    # Так по правилам core/ai/parser.py разбирается «Азиз вернул 50 000»: возврат мне — доход, без источника
-    await bot_says(monkeypatch, {"type": "income", "amount": 50_000, "currency": "UZS", "category": "Прочее",
-                                 "description": "Азиз вернул долг", "date": now_tashkent().strftime("%Y-%m-%d")})
+    # Так core/ai/parser.py отдаёт «Азиз вернул 50 000», когда Азиз в списке людей с открытыми долгами
+    await bot_says(monkeypatch, {"type": "debt_return", "person_name": "Азиз", "amount": "50000",
+                                 "currency": "UZS", "direction": "they_owe"}, voice=voice)
 
     board = await main_screen(api)
     expected = totals({"UZS": 150_000}, {})

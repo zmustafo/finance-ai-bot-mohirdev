@@ -54,7 +54,7 @@ async def ai_chat(
     messages.append({"role": "user", "content": body.message})
 
     response = await _client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.ai_model,
         max_tokens=1500,
         system=system,
         messages=messages,

@@ -25,7 +25,8 @@ from db.repositories.user_repo import UserRepository
 router = Router()
 
 # ── Тексты раздела долгов по users.lang: /debts, карточка, «Приход» и «Расход»; узбекские — подряд, чтобы владелец
-# прочитал и поправил. {name} — имя (уже экранировано), {shown}, {owed}, {left} — суммы, {codes} — валюты ──
+# прочитал и поправил. {name} — имя (уже экранировано), {shown}, {owed}, {left}, {before}, {after} — суммы, {codes} и
+# {currency} — валюты, {reason} — причина отказа (строка ret_…); ret_… — карточка возврата из ИИ-разбора ──
 _T = {
     "ru": {
         "empty": "🤝 Долгов пока нет.",
@@ -59,6 +60,16 @@ _T = {
         "cancelled": "Отменено, ничего не записано.",
         "busy": "⏳ Уже записываю…",
         "stale": "⏳ Шаг устарел — начни заново: /debts",
+        "ret_title": "🤝 <b>Возврат долга</b>",
+        "ret_they_owe": "📥 Мне вернули — {name}: <b>{shown}</b>",
+        "ret_i_owe": "📤 Я вернул — {name}: <b>{shown}</b>",
+        "ret_left": "📌 Остаток: {before} → {after}",
+        "ret_cannot": "❌ Возврат нельзя записать: {reason}",
+        "ret_failed": "❌ Возврат не записан: {reason}",
+        "ret_none_they_owe": "{name} не должен мне в {currency}.",
+        "ret_none_i_owe": "я не должен {name} в {currency}.",
+        "ret_over": "сумма {shown} больше остатка {left}.",
+        "ret_currency": "валюта не распознана. Валюты: {codes} — напиши ещё раз с одной из них.",
     },
     "uz": {
         "empty": "🤝 Hozircha qarzlar yo'q.",
@@ -92,6 +103,16 @@ _T = {
         "cancelled": "Bekor qilindi, hech narsa yozilmadi.",
         "busy": "⏳ Yozyapman…",
         "stale": "⏳ Qadam eskirgan — qaytadan boshlang: /debts",
+        "ret_title": "🤝 <b>Qarzni qaytarish</b>",
+        "ret_they_owe": "📥 Menga qaytarildi — {name}: <b>{shown}</b>",
+        "ret_i_owe": "📤 Qaytardim — {name}: <b>{shown}</b>",
+        "ret_left": "📌 Qoldiq: {before} → {after}",
+        "ret_cannot": "❌ Qaytarishni yozib bo'lmaydi: {reason}",
+        "ret_failed": "❌ Qaytarish yozilmadi: {reason}",
+        "ret_none_they_owe": "{name} menga {currency} da qarzdor emas.",
+        "ret_none_i_owe": "men {name} oldida {currency} da qarzdor emasman.",
+        "ret_over": "summa {shown} qoldiqdan ({left}) katta.",
+        "ret_currency": "valyuta aniqlanmadi. Valyutalar: {codes} — ulardan biri bilan qaytadan yozing.",
     },
 }
 _SIGNS = {"they_owe": "📥", "i_owe": "📤"}
@@ -137,6 +158,77 @@ async def save_debt_from_parsed(callback: CallbackQuery, parsed: dict):
         + (f"\n📅 Срок: {due_date.strftime('%d.%m.%Y')}" if due_date else ""),
         parse_mode="HTML",
         reply_markup=None,
+    )
+    await callback.answer()
+
+
+async def open_debt_names(user_id: int) -> list[str]:
+    """Имена людей пользователя с открытым долгом — остаток больше нуля хотя бы в одной паре «направление, валюта»;
+    то же чтение, что у /debts. Для ИИ-разбора возврата долга: модель видит только имена, без сумм и сроков."""
+    async with async_session_maker() as session:
+        people = await list_people(session, user_id=user_id)
+    return [person.name for person in people if any(left > 0 for left in person.totals.values())]
+
+
+def _return_reason(parsed: dict, totals: dict, t: dict) -> str | None:
+    """Почему возврат из разбора debt_return не записать по остаткам totals человека; None — можно."""
+    if parsed.get("currency_refused") or parsed.get("currency") not in CURRENCIES:
+        return t["ret_currency"].format(codes=", ".join(CURRENCIES))
+    direction, currency = parsed["direction"], parsed["currency"]
+    left = totals.get((direction, currency), 0)
+    if left <= 0:
+        return t[f"ret_none_{direction}"].format(name=escape(parsed["person_name"]), currency=currency)
+    if Decimal(parsed["amount"]) > left:
+        return t["ret_over"].format(shown=format_amount(parsed["amount"], currency),
+                                    left=format_amount(left, currency))
+    return None
+
+
+async def _return_state(user_id: int, person_name: str) -> tuple[dict, dict]:
+    """Тексты на языке пользователя и остатки человека — заново из базы, только чтение."""
+    async with async_session_maker() as session:
+        return await _lang(session, user_id), await debt_totals(session, user_id=user_id, person_name=person_name)
+
+
+async def debt_return_card(user_id: int, parsed: dict) -> tuple[str, bool]:
+    """Карточка возврата долга из разбора debt_return (HTML) и можно ли его записать; отказ — карточка с причиной.
+    Остаток «было → станет» — из базы; база не меняется."""
+    t, totals = await _return_state(user_id, parsed["person_name"])
+    reason = _return_reason(parsed, totals, t)
+    if reason:
+        return t["ret_cannot"].format(reason=reason), False
+    direction, currency, amount = parsed["direction"], parsed["currency"], Decimal(parsed["amount"])
+    before = totals[direction, currency]
+    return "\n".join([
+        t["ret_title"], "",
+        t[f"ret_{direction}"].format(name=escape(parsed["person_name"]), shown=format_amount(amount, currency)),
+        t["ret_left"].format(before=format_amount(before, currency), after=format_amount(before - amount, currency)),
+    ]), True
+
+
+async def save_debt_return(callback: CallbackQuery, parsed: dict) -> None:
+    """«✅ Записать» у карточки возврата: repay_debts по свежему остатку, данные карточки на веру не берутся. Отказ
+    сервиса — «не записан» с причиной по остаткам из базы; успех — новый остаток, заново прочитанный из базы."""
+    user_id, person_name = callback.from_user.id, parsed["person_name"]
+    direction, currency = parsed["direction"], parsed.get("currency")
+    try:
+        async with async_session_maker() as session:
+            await repay_debts(session, user_id=user_id, direction=direction, person_name=person_name,
+                              amount=Decimal(parsed["amount"]), currency=currency)
+    except DebtServiceError as error:
+        t, totals = await _return_state(user_id, person_name)
+        reason = _return_reason(parsed, totals, t) or escape(str(error))
+        await callback.message.edit_text(t["ret_failed"].format(reason=reason), parse_mode="HTML", reply_markup=None)
+        await callback.answer()
+        return
+    t, totals = await _return_state(user_id, person_name)
+    left = totals.get((direction, currency))
+    status = t["left"].format(left=format_amount(left, currency)) if left else t["closed"]
+    side = "income" if direction == "they_owe" else "expense"
+    await callback.message.edit_text(
+        t[f"repaid_{side}"].format(name=escape(person_name), shown=format_amount(parsed["amount"], currency),
+                                   status=status),
+        parse_mode="HTML", reply_markup=None,
     )
     await callback.answer()
 

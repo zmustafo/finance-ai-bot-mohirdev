@@ -11,9 +11,9 @@ from aiogram import F, Router
 from aiogram.types import Message
 from aiogram.fsm.context import FSMContext
 
-from bot.keyboards.confirm import confirm_keyboard
-from bot.states.transaction import TransactionConfirm
-from core.ai.parser import format_confirmation_text, parse_text
+from bot.handlers.debts import open_debt_names
+from bot.handlers.transactions import show_confirmation
+from core.ai.parser import parse_text
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ async def handle_voice_message(message: Message, state: FSMContext):
         else:
             combined = uz or ru
 
-        parsed = await parse_text(combined)
+        parsed = await parse_text(combined, names=await open_debt_names(message.from_user.id))
         op_type = parsed.get("type", "unknown")
 
         if op_type == "unknown":
@@ -94,14 +94,7 @@ async def handle_voice_message(message: Message, state: FSMContext):
             )
             return
 
-        await state.set_state(TransactionConfirm.waiting_confirm)
-        await state.update_data(parsed=parsed)
-        item_type = "transaction" if op_type in ("expense", "income") else "debt"
-        await message.answer(
-            format_confirmation_text(parsed),
-            parse_mode="HTML",
-            reply_markup=confirm_keyboard(item_type),
-        )
+        await show_confirmation(message, state, parsed)
 
     except Exception as e:
         logger.error(f"Voice error: {e}", exc_info=True)

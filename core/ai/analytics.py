@@ -28,7 +28,7 @@ async def generate_monthly_report(summary: dict, category_stats: list[dict], pre
     )
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.ai_model,
         max_tokens=800,
         messages=[{"role": "user", "content": prompt}],
     )

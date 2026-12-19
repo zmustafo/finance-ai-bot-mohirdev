@@ -12,6 +12,7 @@ from typing import Any
 from core.utils.tz import now_tashkent
 import anthropic
 from config.settings import settings
+from core.services.debts import CURRENCIES, DIRECTIONS
 
 client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
 
@@ -19,9 +20,13 @@ client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
 _MAX_INPUT_LEN = 500
 
 # Whitelist допустимых типов операций из модели
-_VALID_TYPES = {"expense", "income", "debt_gave", "debt_received", "credit", "unknown"}
+_VALID_TYPES = {"expense", "income", "debt_gave", "debt_received", "credit", "debt_return", "unknown"}
 _VALID_CURRENCIES = {"UZS", "RUB", "USD"}
 _MAX_AMOUNT = 1_000_000_000
+# Имена людей с открытыми долгами в запросе к модели: каждое — одна строка не длиннее предела, имён не больше
+_MAX_PROMPT_NAME_LEN = 60
+_MAX_PROMPT_NAMES = 50
+_REFUSED = {"type": "unknown", "message": "Не удалось распознать операцию"}
 
 SYSTEM_PROMPT = """Ты — финансовый ассистент для пользователей из Узбекистана.
 Тебе приходит текст на русском, узбекском, или смешанном языке.
@@ -46,19 +51,23 @@ SYSTEM_PROMPT = """Ты — финансовый ассистент для по�
 ПРИМЕРЫ С ДОЛГАМИ:
 - "Sardorga 300k qarz berdim" → debt_gave (Я ДАЛ Сардору) — berdim = я дал
 - "Sardor menga 300k berdi" → debt_received (Сардор ДАЛ МНЕ) — berdi = он дал
-- "Sardor 300k qaytardi" → income (Сардор ВЕРНУЛ МНЕ долг) — qaytardi = он вернул
-- "Sardor qarzini to'ladi" → income (Сардор ОПЛАТИЛ свой долг) — to'ladi = он заплатил
-- "300k qaytardim" → expense (Я ВЕРНУЛ долг) — qaytardim = я вернул
+- "Sardor 300k qaytardi" → income (Сардор ВЕРНУЛ МНЕ долг) — qaytardi = он вернул;
+  если Sardor есть в списке людей с открытыми долгами → debt_return, direction=they_owe
+- "Sardor qarzini to'ladi" → income (Сардор ОПЛАТИЛ свой долг) — to'ladi = он заплатил;
+  если Sardor есть в списке → debt_return, direction=they_owe
+- "300k qaytardim" → expense (Я ВЕРНУЛ долг) — qaytardim = я вернул;
+  если назван человек из списка ("Sardorga 300k qaytardim") → debt_return, direction=i_owe
 
 КЛЮЧЕВЫЕ СЛОВА ДЛЯ ВОЗВРАТА ДОЛГА (кто-то вернул МНЕ):
-- "qaytardi" / "қайтарди" = он вернул (income)
+- "qaytardi" / "қайтарди" = он вернул (income; имя из списка → debt_return)
 - "berdi" после имени человека = он дал мне (debt_received или income)
-- "to'ladi" = он заплатил (погасил долг — income)
-- "karzi berdi" / "qarzini berdi" = вернул свой долг мне (income)
-- "karzi to'ladi" / "qarzini to'ladi" = оплатил долг мне (income)
+- "to'ladi" = он заплатил (погасил долг — income; имя из списка → debt_return)
+- "karzi berdi" / "qarzini berdi" = вернул свой долг мне (income; имя из списка → debt_return)
+- "karzi to'ladi" / "qarzini to'ladi" = оплатил долг мне (income; имя из списка → debt_return)
 
 ПРИМЕР:
-- "Ali elim qarzini berdi" = Али вернул 50к долга (МНЕ вернул) → income, 50000
+- "Ali elim qarzini berdi" = Али вернул 50к долга (МНЕ вернул) → income, 50000;
+  если Ali есть в списке → debt_return, 50000, direction=they_owe
 - "Aliga elim qarz berdim" = Я дал Али 50к в долг → debt_gave, 50000
 - "Aliga elim berdim" = Я дал Али 50к → debt_gave или expense
 
@@ -112,7 +121,8 @@ SYSTEM_PROMPT = """Ты — финансовый ассистент для по�
 - "қарз бердим" / "qarz berdim" = дал в долг → debt_gave
 - "қарз олдим" / "qarz oldim" = взял в долг → debt_received
 - "берди" / "berdi" = дал (если "Санжар берди" → debt_received или income)
-- "қайтардим" / "qaytardim" = вернул долг → expense (тип "Долг погашен")
+- "қайтардим" / "qaytardim" = вернул долг → expense (тип "Долг погашен");
+  если назван человек из списка → debt_return, direction=i_owe
 - "уnga berdim" / "унга бердим" = дал ему → debt_gave
 
 Категории на узбекском:
@@ -146,6 +156,9 @@ SYSTEM_PROMPT = """Ты — финансовый ассистент для по�
 - "debt_gave" — пользователь дал деньги в долг
 - "debt_received" — пользователь взял в долг
 - "credit" — кредит в банке
+- "debt_return" — возврат долга человеком из списка людей с открытыми долгами или ему:
+  direction=they_owe — мне вернули, direction=i_owe — я вернул.
+  Только если имя есть в списке; списка нет или имени в нём нет — как раньше (income, expense и т.д.)
 - "unknown" — не удалось распознать
 
 Валюты: UZS (по умолчанию), RUB, USD.
@@ -168,6 +181,9 @@ SYSTEM_PROMPT = """Ты — финансовый ассистент для по�
 Для debt_gave / debt_received:
 {{"type":"debt_gave"|"debt_received","amount":число,"currency":"UZS"|"RUB"|"USD","person_name":"имя","due_date":"YYYY-MM-DD или null","description":"описание"}}
 
+Для debt_return (person_name — имя из списка как есть):
+{{"type":"debt_return","person_name":"имя из списка","amount":число,"currency":"код валюты","direction":"they_owe"|"i_owe"}}
+
 Для unknown:
 {{"type":"unknown","message":"что именно непонятно"}}"""
 
@@ -186,16 +202,63 @@ def _valid_amount(amount: Any) -> bool:
     return isinstance(amount, (int, float)) and not isinstance(amount, bool) and 0 < amount <= _MAX_AMOUNT
 
 
-def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
+def _one_line(name: str) -> str:
+    """Переводы строк и управляющие знаки — пробел: имя в запросе к модели — одна строка."""
+    return "".join(ch if ch.isprintable() else " " for ch in name)
+
+
+def _prompt_name(name: str) -> str:
+    return _one_line(name)[:_MAX_PROMPT_NAME_LEN]
+
+
+def _name_key(name: str) -> str:
+    """Имя для сравнения: без учёта регистра и всех пробелов."""
+    return "".join(name.split()).casefold()
+
+
+def _names_block(names: list[str]) -> str:
+    """Блок после системного текста: только имена и коды валют — без сумм, сроков и номеров."""
+    return ("\n\nЛюди с открытыми долгами пользователя (список JSON):\n"
+            + json.dumps([_prompt_name(name) for name in names], ensure_ascii=False)
+            + f"\nКоды валют: {', '.join(CURRENCIES)}")
+
+
+def _validate_debt_return(data: dict[str, Any], names) -> dict[str, Any]:
+    """Возврат долга: сумма — Decimal больше нуля, до двух знаков, не больше _MAX_AMOUNT; направление — из списка
+    сервиса; имя — ровно одно совпадение со списком names, в ответ идёт имя из списка. Иначе отказ. Валюта не из
+    списка при верном остальном — debt_return без currency, с признаком currency_refused: код модели дальше не идёт."""
+    amount, person = data.get("amount"), data.get("person_name")
+    if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not isinstance(person, str):
+        return dict(_REFUSED)
+    value = Decimal(str(amount))
+    if (not value.is_finite() or not 0 < value <= _MAX_AMOUNT or value.as_tuple().exponent < -2
+            or data.get("direction") not in DIRECTIONS):
+        return dict(_REFUSED)
+    key = _name_key(_one_line(person))
+    matches = [name for name in names if _name_key(_prompt_name(name)) == key]
+    if len(matches) != 1:
+        return dict(_REFUSED)
+    # сумма — строкой без «.0» и экспоненты (50000.0, 1e3 от модели): данные состояния разговора остаются JSON
+    amount_text = format(value.normalize(), "f")
+    parsed = {"type": "debt_return", "person_name": matches[0], "amount": amount_text, "direction": data["direction"]}
+    currency = data.get("currency")
+    return {**parsed, "currency": currency} if currency in CURRENCIES else {**parsed, "currency_refused": True}
+
+
+def _validate_parsed(data: dict[str, Any], names=()) -> dict[str, Any]:
     """
     Валидирует ответ Claude — защита от prompt injection,
     при котором модель возвращает поддельные финансовые данные.
+    names — имена людей с открытыми долгами, показанные модели; пусто — debt_return не принимается.
     """
     op_type = data.get("type", "unknown")
 
     # Неизвестный тип — сбрасываем в unknown
     if op_type not in _VALID_TYPES:
         return {"type": "unknown", "message": "Неизвестный тип операции"}
+
+    if op_type == "debt_return":
+        return _validate_debt_return(data, names)
 
     if op_type in ("expense", "income"):
         amount = data.get("amount")
@@ -226,16 +289,20 @@ def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-async def parse_text(text: str) -> dict:
-    """Парсит текст пользователя через Claude и возвращает структурированные данные."""
+async def parse_text(text: str, names=()) -> dict:
+    """Парсит текст пользователя через Claude и возвращает структурированные данные.
+    names — имена людей с открытыми долгами пользователя: с ними модель узнаёт возврат долга (debt_return)."""
     # Защита от prompt injection через длинный текст
     text = _sanitize_input(text)
+    names = list(names)[:_MAX_PROMPT_NAMES]
 
     today = now_tashkent().strftime("%Y-%m-%d")
     prompt = SYSTEM_PROMPT.format(today=today)
+    if names:
+        prompt += _names_block(names)
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.ai_model,
         max_tokens=512,
         system=prompt,
         messages=[{"role": "user", "content": text}],
@@ -253,10 +320,10 @@ async def parse_text(text: str) -> dict:
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError:
-        return {"type": "unknown", "message": "Не удалось распознать операцию"}
+        return dict(_REFUSED)
 
     # Валидируем ответ модели — ключевая защита от prompt injection
-    return _validate_parsed(parsed)
+    return _validate_parsed(parsed, names)
 
 
 def format_amount(amount, currency) -> str:

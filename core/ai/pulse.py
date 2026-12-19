@@ -129,7 +129,7 @@ async def generate_pulse(telegram_id: int, session: AsyncSession, lang: str | No
     lang_name = "русский" if lang == "ru" else "узбекский (o'zbek)"
 
     response = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
+        model=settings.ai_model,
         max_tokens=256,
         messages=[
             {

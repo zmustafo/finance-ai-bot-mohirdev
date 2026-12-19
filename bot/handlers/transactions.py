@@ -12,7 +12,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from bot.handlers.debts import save_debt_from_parsed
+from bot.handlers.debts import debt_return_card, open_debt_names, save_debt_from_parsed, save_debt_return
 from bot.keyboards.confirm import confirm_keyboard
 from bot.keyboards.main_menu import MENU_TEXTS
 from bot.states.transaction import TransactionConfirm
@@ -28,7 +28,7 @@ async def handle_text_message(message: Message, state: FSMContext):
     """Ловит любой текст (не команду и не кнопку меню) и пытается распознать операцию."""
     await message.chat.do("typing")
 
-    parsed = await parse_text(message.text)
+    parsed = await parse_text(message.text, names=await open_debt_names(message.from_user.id))
     op_type = parsed.get("type", "unknown")
 
     if op_type == "unknown":
@@ -41,18 +41,27 @@ async def handle_text_message(message: Message, state: FSMContext):
         )
         return
 
+    await show_confirmation(message, state, parsed)
+
+
+async def show_confirmation(message: Message, state: FSMContext, parsed: dict) -> None:
+    """Карточка подтверждения распознанной операции — одна для текста и голоса. Возврат долга (debt_return) —
+    карточка возврата; отказ — карточка с причиной, без кнопок и без состояния."""
+    op_type = parsed.get("type")
+    if op_type == "debt_return":
+        text, can_save = await debt_return_card(message.from_user.id, parsed)
+        if not can_save:
+            await message.answer(text, parse_mode="HTML")
+            return
+    else:
+        text = format_confirmation_text(parsed)
+
     # Сохраняем распознанные данные в FSM
     await state.set_state(TransactionConfirm.waiting_confirm)
     await state.update_data(parsed=parsed)
 
     item_type = "transaction" if op_type in ("expense", "income") else "debt"
-    confirmation_text = format_confirmation_text(parsed)
-
-    await message.answer(
-        confirmation_text,
-        parse_mode="HTML",
-        reply_markup=confirm_keyboard(item_type),
-    )
+    await message.answer(text, parse_mode="HTML", reply_markup=confirm_keyboard(item_type))
 
 
 @router.callback_query(TransactionConfirm.waiting_confirm, F.data.startswith("confirm:"))
@@ -100,6 +109,9 @@ async def handle_confirm(callback: CallbackQuery, state: FSMContext):
                 # Долги обрабатывает debt handler
                 await save_debt_from_parsed(callback, parsed)
                 return
+            elif op_type == "debt_return":
+                await save_debt_return(callback, parsed)
+                return
 
         return
 
@@ -111,7 +123,7 @@ async def handle_confirm(callback: CallbackQuery, state: FSMContext):
         await state.set_state(TransactionConfirm.editing_field)
 
 
-@router.message(TransactionConfirm.editing_field)
+@router.message(TransactionConfirm.editing_field, F.text)  # стикер или фото не сбрасывают правку
 async def handle_edit(message: Message, state: FSMContext):
     """Пользователь переписал операцию — парсим заново."""
     await state.clear()
