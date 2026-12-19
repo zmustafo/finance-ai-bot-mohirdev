@@ -101,7 +101,7 @@ def _sides(person: service.Person) -> dict:
     for (direction, currency), value in open_pairs:
         due = person.nearest_due.get((direction, currency))
         sides[direction][currency] = float(value)
-        sides["due"][direction][currency] = due.date().isoformat() if due else None
+        sides["due"][direction][currency] = due.isoformat() if due else None
     return sides
 
 

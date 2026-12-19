@@ -337,9 +337,9 @@ async def test_persons_list_remainders_equal_debt_totals_with_nearest_due(client
                                                              remainders(totals, "i_owe")), name
     assert people["Сардор"]["they_owe"] == {"EUR": 500.0, "USD": 140.0, "UZS": 70.0}
     assert people["Сардор"]["i_owe"] == {"USD": 12.5}
-    assert people["Сардор"]["due"] == {"they_owe": {"EUR": None, "USD": "2026-12-20", "UZS": None},
+    assert people["Сардор"]["due"] == {"they_owe": {"EUR": None, "USD": "2026-12-20T00:00:00", "UZS": None},
                                        "i_owe": {"USD": None}}
-    assert people["Жасур"]["due"] == {"they_owe": {"UZS": "2027-01-05"}, "i_owe": {}}
+    assert people["Жасур"]["due"] == {"they_owe": {"UZS": "2027-01-05T00:00:00"}, "i_owe": {}}
     assert [(p["total_count"], p["active_count"]) for p in people.values()] == [(1, 1), (5, 1), (0, 0)]
     assert list(people) == ["Жасур", "Сардор", "Камола"]
 
