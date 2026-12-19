@@ -2,7 +2,7 @@
 
 <p align="center">
   Telegram-бот для учёта личных финансов: траты, доходы и долги — текстом или голосом, на русском или узбекском.<br>
-  <sub>Версия 0.13.0 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
+  <sub>Версия 0.14.0 · Telegram-бот и Mini App · Python (aiogram, FastAPI) · React · PostgreSQL · Claude API</sub>
 </p>
 
 <p align="center"><a href="https://zmustafo.github.io/finance-ai-bot-mohirdev/"><b>Живая ссылка: прототип «Долгов»</b></a> · <a href="#пилот-долги">Пилот «Долги»</a> · <a href="#часть-2-для-инженеров">Для инженеров</a> · <a href="docs/PRD.md">PRD</a></p>
