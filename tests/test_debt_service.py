@@ -273,7 +273,7 @@ async def test_repayment_spreads_over_two_debts_oldest_first(sessions, fresh_eng
 @pytest.mark.anyio
 async def test_repayment_order_is_created_at_then_id(sessions, fresh_engine):
     """Защищает: порядок погашения — по дате записи долга, при равной дате — по номеру строки
-    (F13; ДОПУЩЕНИЕ, вопрос 24)."""
+    (F13; вопрос 24, подтверждено владельцем 17.12)."""
     recorded_late = await issue(sessions)
     tie_first = await issue(sessions)
     tie_second = await issue(sessions)
@@ -293,7 +293,7 @@ async def test_repayment_order_is_created_at_then_id(sessions, fresh_engine):
 @pytest.mark.parametrize("amount", [Decimal("150000.01"), Decimal("1000000")])
 async def test_repayment_above_remainder_is_refused_and_nothing_changes(sessions, fresh_engine, amount):
     """Защищает: вернуть больше общего остатка нельзя — отказ с остатком в тексте, в базе ничего не меняется
-    (ДОПУЩЕНИЕ, вопрос 28)."""
+    (вопрос 28, подтверждено владельцем 17.12)."""
     await issue(sessions, amount=Decimal("100000"))
     await issue(sessions, amount=Decimal("50000"))
     before = await database(fresh_engine)

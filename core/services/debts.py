@@ -185,7 +185,7 @@ def _operation(role: DebtLinkRole, *, user_id: int, direction: str, person_name:
 def _allocate(debts: list[Debt], repaid: dict[int, Decimal], amount: Decimal,
               currency: str) -> list[tuple[Debt, Decimal]]:
     """Раскладывает возврат по долгам в порядке погашения, каждому не больше остатка (F13); больше общего остатка —
-    отказ (ДОПУЩЕНИЕ, вопрос 28)."""
+    отказ (вопрос 28, подтверждено владельцем 17.12)."""
     parts, left = [], amount
     for debt in debts:
         part = min(left, debt.amount - repaid[debt.id])
@@ -234,11 +234,11 @@ async def repay_debts(session: AsyncSession, *, user_id: int, direction: str, pe
                       date: Optional[datetime] = None) -> Transaction:
     """Возврат части: одна операция, разложенная по открытым долгам человека в этой валюте и направлении.
 
-    Сначала самые старые по дате записи, при равной дате — по номеру (F13; ДОПУЩЕНИЕ, вопрос 24), каждому
-    долгу не больше остатка. Больше общего остатка — отказ (ДОПУЩЕНИЕ, вопрос 28). Человек — точное
-    person_name, как в DebtRepository.get_by_person. Валюта — из списка или код открытого старого долга человека
-    в этом направлении (вопрос 41); открытых долгов в ней нет — отказ «Возвращать нечего». date — дата операции,
-    как у выдачи.
+    Сначала самые старые по дате записи, при равной дате — по номеру (F13; вопрос 24, подтверждено владельцем 17.12),
+    каждому долгу не больше остатка. Больше общего остатка — отказ (вопрос 28, подтверждено владельцем 17.12).
+    Человек — точное person_name, как в DebtRepository.get_by_person. Валюта — из списка или код открытого
+    старого долга человека в этом направлении (вопрос 41); открытых долгов в ней нет — отказ «Возвращать нечего».
+    date — дата операции, как у выдачи.
     """
     amount = _checked_amount(direction, person_name, amount, currency, any_code=True)
     async with _one_transaction(session):

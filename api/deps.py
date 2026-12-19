@@ -48,8 +48,7 @@ def _verify_telegram_data(init_data: str, max_age_sec: int | None = _AUTH_DATE_M
     max_age_sec=None — только подпись, без срока: так устаревшая подпись отличается от неверной.
     https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
 
-    БЕЗ проверки auth_date атакующий, перехвативший заголовок X-Telegram-Init-Data
-    через DevTools, может использовать его вечно. Эта проверка закрывает уязвимость.
+    Проверка auth_date: устаревшая подпись initData не принимается.
     """
     try:
         vals = dict(parse_qsl(init_data, keep_blank_values=True))
