@@ -283,6 +283,8 @@ export default function Dashboard() {
       </AnimatePresence>
 
       <div style={{ paddingBottom: 16 }}>
+        {/* заголовок страницы для экранного диктора: на экране его нет, дальше блоки — h2 (как .sr-only прототипа) */}
+        <h1 style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', margin: 0 }}>{t.nav.dashboard}</h1>
         {/* ── Шапка ── */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'calc(var(--safe-top, 0px) + 16px) 16px 12px', gap: 10 }}>
 
@@ -687,13 +689,14 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {/* minWidth: 0 у колонки и подписи — иначе элемент flex не уже своего текста и процент уходит за край экрана */}
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {pieData.map((entry, i) => (
                     <div key={i}
                       onMouseEnter={() => setPieActive(i)} onMouseLeave={() => setPieActive(null)}
                       style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: pieActive === null || pieActive === i ? 1 : 0.35, transition: 'opacity 0.2s', cursor: 'default' }}>
                       <div style={{ width: 10, height: 10, borderRadius: 3, background: entry.color, flexShrink: 0 }} />
-                      <p style={{ flex: 1, fontSize: 12, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <p style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {CAT_ICONS[entry.name] || '📦'} {catLabel(entry.name)}
                       </p>
                       <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', flexShrink: 0 }}>{entry.pct}%</p>

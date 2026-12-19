@@ -70,6 +70,9 @@ const Icons: Record<Tab, (a: boolean, theme: string) => React.ReactElement> = {
 }
 
 const TAB_IDS: Tab[] = ['dashboard', 'debts', 'transactions', 'chat']
+// кнопка «＋» главной: отступ от низа экрана и размер, px
+const FAB_BOTTOM = 80
+const FAB_SIZE = 52
 
 const pageVariants = {
   initial: { opacity: 0, y: 12 },
@@ -244,7 +247,8 @@ export default function App() {
         {showSplash && <SplashScreen key="splash" onDone={handleSplashDone} lang={lang} />}
       </AnimatePresence>
       {!showSplash && showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
-      <div style={{ minHeight: '100vh', background: 'var(--bg)', paddingBottom: tab === 'chat' ? 0 : 72 }}>
+      {/* на главной поверх страницы — кнопка «＋»: снизу место под неё, при прокрутке до конца последний блок выше кнопки */}
+      <div style={{ minHeight: '100vh', background: 'var(--bg)', paddingBottom: tab === 'chat' ? 0 : tab === 'dashboard' ? FAB_BOTTOM + FAB_SIZE : 72 }}>
 
         <AnimatePresence mode="wait">
           <motion.div key={tab} variants={pageVariants} initial="initial" animate="animate" exit="exit">
@@ -258,8 +262,8 @@ export default function App() {
             whileTap={{ scale: 0.9 }}
             onClick={() => setAddOpen(true)}
             style={{
-              position: 'fixed', bottom: 80, right: 20,
-              width: 52, height: 52, borderRadius: '50%',
+              position: 'fixed', bottom: FAB_BOTTOM, right: 20,
+              width: FAB_SIZE, height: FAB_SIZE, borderRadius: '50%',
               background: 'linear-gradient(135deg, #5B6EFE, #7C8FFE)',
               border: 'none', cursor: 'pointer',
               display: 'flex', alignItems: 'center', justifyContent: 'center',

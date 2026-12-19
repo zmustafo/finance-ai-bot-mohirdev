@@ -1,0 +1,72 @@
+"""Главная Mini App на экране 390 px (этап 4, замечания к снимку docs/readme/01-dashboard.png выпуска 0.13.0):
+легенда «Топ расходов» не уходит за край, последний блок при прокрутке до конца не под кнопкой «＋», заголовки
+идут по уровням. Данные — демо-засев scripts/seed_demo.py; анимации выключены (prefers-reduced-motion) — блоки
+стоят на своих местах. Снимок — до проверок (E2E_SHOTS_DIR или папка теста)."""
+import pytest
+
+from e2e.conftest import shot
+
+expect = pytest.importorskip("playwright.sync_api", reason="нет пакета playwright").expect
+
+# строки легенды: процент целиком в карточке и на экране, подпись — с многоточием и левее процента
+LEGEND = """() => {
+    const title = [...document.querySelectorAll('p')].find(p => p.textContent === 'Топ расходов');
+    const card = title.parentElement.getBoundingClientRect();
+    return [...title.parentElement.querySelectorAll('p')].filter(p => /^\\d+%$/.test(p.textContent)).map(p => {
+        const pct = p.getBoundingClientRect(), label = p.previousElementSibling;
+        return {pct: p.textContent, inside: pct.left >= card.left && pct.right <= Math.min(card.right, innerWidth),
+                ellipsis: getComputedStyle(label).textOverflow === 'ellipsis',
+                before: label.getBoundingClientRect().right <= pct.left};
+    });
+}"""
+# элементы с position: fixed (кнопка «＋», нижнее меню), которые закрывают блок
+COVERED_BY = """el => {
+    const r = el.getBoundingClientRect();
+    return [...document.querySelectorAll('body *')]
+        .filter(n => getComputedStyle(n).position === 'fixed' && n.getClientRects().length)
+        .filter(n => { const f = n.getBoundingClientRect();
+                       return f.left < r.right && f.right > r.left && f.top < r.bottom && f.bottom > r.top; })
+        .map(n => n.tagName.toLowerCase());
+}"""
+
+
+def _home(mini_app):
+    """Главная на демо-данных без анимаций: заставка ушла, блок «Долги» показал итог."""
+    mini_app.seed()
+    mini_app.page.emulate_media(reduced_motion="reduce")
+    mini_app.open_app()
+    # заставка 2,3 с лежит поверх уже загруженной главной; клик по вкладке ждёт, пока она уйдёт, как open_debts_tab
+    mini_app.page.get_by_role("button", name="Главная", exact=True).click()
+    expect(mini_app.page.get_by_role("region", name="Долги")).to_contain_text("+1 700 000 UZS")
+    return mini_app.page
+
+
+def test_expense_legend_percent_fits_screen(mini_app, tmp_path):
+    """Легенда «Топ расходов» на 390 px: подпись категории сжимается с многоточием, процент виден целиком."""
+    page = _home(mini_app)
+    page.get_by_text("Топ расходов", exact=True).scroll_into_view_if_needed()
+    shot(page, tmp_path, "home-legend", full_page=False)
+
+    rows = page.evaluate(LEGEND)
+    assert rows and all(row["inside"] and row["ellipsis"] and row["before"] for row in rows), rows
+
+
+def test_last_block_above_add_button_at_page_end(mini_app, tmp_path):
+    """Главная прокручена до конца: последний блок («Долги» на демо-данных) не закрыт ни кнопкой «＋», ни меню."""
+    page = _home(mini_app)
+    block = page.get_by_role("region", name="Долги")
+    assert block.evaluate("el => !el.nextElementSibling"), "после блока «Долги» есть ещё блок: проверять последний"
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    shot(page, tmp_path, "home-end", full_page=False)
+
+    assert block.evaluate(COVERED_BY) == []
+
+
+def test_home_headings_go_by_level(mini_app):
+    """Заголовки главной по порядку уровней: один h1 «Главная», дальше без пропуска уровня (блок «Долги» — h2)."""
+    page = _home(mini_app)
+    levels = page.evaluate("() => [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(h => +h.tagName[1])")
+
+    assert levels[:1] == [1] and levels.count(1) == 1, levels
+    assert all(b - a <= 1 for a, b in zip(levels, levels[1:])), levels
+    expect(page.get_by_role("heading", level=1)).to_have_text("Главная")

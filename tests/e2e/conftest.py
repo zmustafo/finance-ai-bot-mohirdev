@@ -69,6 +69,13 @@ def plain(text: str) -> str:
     return " ".join(text.replace("\xa0", " ").replace("\u202f", " ").split())
 
 
+def shot(page, tmp_path, name: str, full_page: bool = True) -> None:
+    """Снимок экрана теста — в папку E2E_SHOTS_DIR, если она задана, иначе в папку теста."""
+    shots = Path(os.environ.get("E2E_SHOTS_DIR") or tmp_path)
+    shots.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(shots / f"{name}.png"), full_page=full_page)
+
+
 async def _fill(conn, lang: str = "ru") -> None:
     """Таблицы моделей и пользователь, как в scripts/seed_demo.py: зарегистрирован, онбординг пройден —
     Mini App сразу показывает главную; язык профиля — lang."""

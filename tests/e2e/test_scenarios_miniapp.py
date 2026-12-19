@@ -3,13 +3,11 @@
 Данные — демо-засев scripts/seed_demo.py (как в test_debts_wiring.py): Азиз +200 000 UZS, итог «Мне должны»
 1 700 000 UZS и 100 USD, «Я должен» 50 USD и 2 000 RUB. Шаги и ошибки каждого сценария пишутся в файл результата
 для scripts/metric.py (record) до проверок теста. В конце сценария — снимок (E2E_SHOTS_DIR или папка теста)."""
-import os
 import re
-from pathlib import Path
 
 import pytest
 
-from e2e.conftest import plain
+from e2e.conftest import plain, shot
 from scenario_steps import Scenario
 from scripts.metric import record
 
@@ -27,12 +25,6 @@ C1_TEXT = {
     "uz": {"new": "Yangi qarz", "name": "Shaxs ismi", "amount": "Miqdor", "save": "✓ Saqlash",
            "they": "Menga qarzdor", "totals": "Valyutalar bo'yicha jami"},
 }
-
-
-def _shot(page, tmp_path, name: str) -> None:
-    shots = Path(os.environ.get("E2E_SHOTS_DIR") or tmp_path)
-    shots.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(shots / f"{name}.png"), full_page=True)
 
 
 def _pause(page) -> None:
@@ -88,7 +80,7 @@ def test_c1_new_person_debt(mini_app, tmp_path):
     run.check(_issue_links(mini_app, "Лола") == [(person["debts"][0]["id"], person["transactions"][0]["id"])],
               "пропавший итог", "операция выдачи связана с этим долгом")
 
-    _shot(page, tmp_path, f"c1-new-person-{mini_app.lang}")
+    shot(page, tmp_path, f"c1-new-person-{mini_app.lang}")
     record(run)
     assert len(run.steps) <= C1_MAX_STEPS, run.steps
     assert run.errors == [], run.errors
@@ -121,7 +113,7 @@ def test_c1_known_person_from_row_plus(mini_app, tmp_path):
     run.check((newest_debt, newest_tx) in _issue_links(mini_app, "Азиз"), "пропавший итог",
               "новая выдача связана с новым долгом")
 
-    _shot(page, tmp_path, "c1-known-person")
+    shot(page, tmp_path, "c1-known-person")
     record(run)
     assert len(run.steps) <= C1_KNOWN_MAX_STEPS, run.steps
     assert run.errors == [], run.errors
@@ -156,7 +148,7 @@ def test_full_return_close_and_undo(mini_app, tmp_path):
     run.check([(t["source"], t["amount"]) for t in closed["transactions"]] == [("debt_returned", 200_000),
                                                                              ("debt_given", 200_000)],
               "неверный итог", "одна операция возврата на весь остаток")
-    _shot(page, tmp_path, "full-return-closed")
+    shot(page, tmp_path, "full-return-closed")
 
     # «Отменить» — проверка отмены, а не шаг сценария: цель PRD считает шаги до «Закрыть»
     page.clock.run_for(UNDO_ALIVE_MS)
@@ -169,7 +161,7 @@ def test_full_return_close_and_undo(mini_app, tmp_path):
     run.check(undone["they_owe"] == before["they_owe"], "неверный итог", "остаток Азиза после «Отменить»")
     run.check([t["source"] for t in undone["transactions"]] == ["debt_given"], "неверный итог",
               "возврат снят после «Отменить»")
-    _shot(page, tmp_path, "full-return-undone")
+    shot(page, tmp_path, "full-return-undone")
 
     # конец окна: второе «Закрыть» — не шаг сценария; через 6,1 с плашки и «Отменить» нет, возврат в базе
     _pause(page)
@@ -209,7 +201,7 @@ def test_c5_tab_totals_equal_home_block(mini_app, tmp_path):
     shown = {(line[0], line[-3:], float(line[1:-4].replace(" ", "").replace(",", "."))) for line in tab}
     run.check(shown == expected and len(tab) == len(expected), "неверный итог", "итоги вкладки равны итогам базы")
 
-    _shot(page, tmp_path, "c5-totals")
+    shot(page, tmp_path, "c5-totals")
     record(run)
     assert len(run.steps) <= C5_MAX_STEPS, run.steps
     assert run.errors == [], run.errors
