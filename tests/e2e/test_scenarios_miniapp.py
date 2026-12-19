@@ -5,7 +5,6 @@
 для scripts/metric.py (record) до проверок теста. В конце сценария — снимок (E2E_SHOTS_DIR или папка теста)."""
 import os
 import re
-import time
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,8 @@ expect = pytest.importorskip("playwright.sync_api", reason="нет пакета 
 
 # docs/PRD.md, раздел 2: цель по шагам в Mini App
 C1_MAX_STEPS, C1_KNOWN_MAX_STEPS, FULL_RETURN_MAX_STEPS, C5_MAX_STEPS = 6, 5, 4, 2
-UNDO_SECONDS = 6  # «Отменить» живёт 6 секунд (pages/Debts.tsx, UNDO_MS)
+# «Отменить» живёт 6 секунд (pages/Debts.tsx, UNDO_MS): по часам страницы — ещё живо и уже нет
+UNDO_ALIVE_MS, UNDO_GONE_MS = 5_500, 6_100
 MONEY = re.compile(r"[+−-]\d[\d\s]*(?:,\d+)? [A-Z]{3}")
 # Строки экрана С1 из mini_app/src/i18n.ts: лист «Новый долг», раздел «Мне должны», итоги вкладки
 C1_TEXT = {
@@ -33,6 +33,11 @@ def _shot(page, tmp_path, name: str) -> None:
     shots = Path(os.environ.get("E2E_SHOTS_DIR") or tmp_path)
     shots.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(shots / f"{name}.png"), full_page=True)
+
+
+def _pause(page) -> None:
+    """Часы страницы стоят (секунда вперёд от их времени): дальше время страницы идёт только по run_for."""
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
 
 
 def _section(page, title: str):
@@ -124,21 +129,27 @@ def test_c1_known_person_from_row_plus(mini_app, tmp_path):
 
 def test_full_return_close_and_undo(mini_app, tmp_path):
     """Полный возврат: карточка Азиза, «Закрыть» — одна операция возврата на 200 000, в базе остаток 0;
-    не больше 4 шагов. «Отменить» на плашке в 6 секунд снимает возврат — в базе снова 200 000. База — до закрытия,
-    после закрытия и после отмены; ждём состояние плашки и карточки, не паузу."""
+    не больше 4 шагов. «Отменить» на плашке снимает возврат — в базе снова 200 000. База — до закрытия,
+    после закрытия и после отмены; ждём состояние плашки и карточки, не паузу.
+    Окно «Отменить» — по часам страницы (page.clock), а не по стенным: часы стоят с «Закрыть»; на 5,5 с плашка
+    и «Отменить» ещё есть, на 6,1 с (второе «Закрыть») — нет, возврат остаётся."""
     mini_app.seed()
     page = mini_app.page
+    page.clock.install()  # таймер плашки (pages/Debts.tsx, UNDO_MS) идёт по этим часам
     before = mini_app.get("/api/debts/persons/Азиз")
     assert before["they_owe"] == {"UZS": 200_000}
+    close = page.get_by_role("button", name="Закрыть: долг возвращён полностью, 200 000 UZS")
+    note = page.get_by_role("status").filter(has_text="Долг закрыт")
+    undo = page.get_by_role("button", name="Отменить")
 
     run = mini_app.start("Полный возврат")
     run.press("строка Азиза", page.get_by_role("button", name=re.compile(r"^Азиз\s")).first.click)
     run.wait(lambda: expect(page.get_by_role("heading", name="Азиз", level=1)).to_be_visible())
-    run.press("Закрыть", page.get_by_role("button", name="Закрыть: долг возвращён полностью, 200 000 UZS").click)
-    note = page.get_by_role("status").filter(has_text="Долг закрыт")
+    _pause(page)
+    run.press("Закрыть", close.click)
     run.wait(lambda: expect(note).to_have_text("Долг закрыт: 200 000 UZS"))
-    shown = time.monotonic()
-    run.check(page.get_by_text("Все закрыты").is_visible(), "неверный итог", "карточка Азиза: все закрыты")
+    # плашка приходит раньше новой карточки (pages/debts/Person.tsx: onClosed, затем load) — ждём карточку
+    run.wait(lambda: expect(page.get_by_text("Все закрыты")).to_be_visible())
 
     closed = mini_app.get("/api/debts/persons/Азиз")
     run.check(closed["they_owe"] == {}, "неверный итог", "остаток Азиза после «Закрыть»")
@@ -148,17 +159,28 @@ def test_full_return_close_and_undo(mini_app, tmp_path):
     _shot(page, tmp_path, "full-return-closed")
 
     # «Отменить» — проверка отмены, а не шаг сценария: цель PRD считает шаги до «Закрыть»
-    page.get_by_role("button", name="Отменить").click()
-    run.check(time.monotonic() - shown < UNDO_SECONDS, "тупик", "«Отменить» нажата, пока плашка жива")
-    run.wait(lambda: expect(page.get_by_role("button", name="Закрыть: долг возвращён полностью, 200 000 UZS"))
-             .to_be_visible())
+    page.clock.run_for(UNDO_ALIVE_MS)
+    run.check(note.count() == 1 and undo.is_visible(), "тупик", "плашка и «Отменить» живы на 5,5 с")
+    undo.click(timeout=1_000)  # часы стоят: нет кнопки сейчас — не будет и через 30 с
+    page.clock.resume()
+    run.wait(lambda: expect(close).to_be_visible())
     run.wait(lambda: expect(note).to_have_count(0))
     undone = mini_app.get("/api/debts/persons/Азиз")
     run.check(undone["they_owe"] == before["they_owe"], "неверный итог", "остаток Азиза после «Отменить»")
     run.check([t["source"] for t in undone["transactions"]] == ["debt_given"], "неверный итог",
               "возврат снят после «Отменить»")
-
     _shot(page, tmp_path, "full-return-undone")
+
+    # конец окна: второе «Закрыть» — не шаг сценария; через 6,1 с плашки и «Отменить» нет, возврат в базе
+    _pause(page)
+    close.click()
+    expect(note).to_have_text("Долг закрыт: 200 000 UZS")
+    page.clock.run_for(UNDO_GONE_MS)
+    run.check(note.count() == 0 and undo.count() == 0, "тупик", "плашка и «Отменить» ушли на 6,1 с")
+    page.clock.resume()
+    run.check(mini_app.get("/api/debts/persons/Азиз")["they_owe"] == {}, "неверный итог",
+              "возврат остался после конца окна")
+
     record(run)
     assert len(run.steps) <= FULL_RETURN_MAX_STEPS, run.steps
     assert run.errors == [], run.errors
