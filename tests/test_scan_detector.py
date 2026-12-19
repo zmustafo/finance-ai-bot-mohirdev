@@ -43,7 +43,7 @@ async def test_mini_app_open_longer_than_a_day_gets_401_without_blocking(make_cl
 async def test_record_not_found_on_existing_route_does_not_block(make_client, no_db, monkeypatch):
     """Защищает: 404 существующего маршрута (запись не найдена) — обычная работа."""
     api_main.app.dependency_overrides[get_owner_id] = lambda: 42
-    monkeypatch.setattr(DebtRepository, "delete", AsyncMock(return_value=False))
+    monkeypatch.setattr(DebtRepository, "get_by_id", AsyncMock(return_value=None))
     async with make_client() as client:
         for _ in range(5):
             response = await client.delete("/api/debts/999")

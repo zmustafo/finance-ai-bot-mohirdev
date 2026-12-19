@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.settings import settings
 from core.security import ids as IDS
+from core.services.debts import DebtServiceError, NotFoundError, NotLinkedError
 from db.base import async_session_maker
 from db.repositories.user_repo import UserRepository
 
@@ -21,6 +22,19 @@ _AUTH_DATE_MAX_AGE_SEC = 86_400
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session_maker() as session:
         yield session
+
+
+async def call_debt_service(call, db: AsyncSession, **params):
+    """Действие сервиса долгов из маршрута: «не найдено» или «уже снята» — 404, другой отказ — 409 с текстом
+    сервиса. NotLinkedError — не отказ: операцию без связей маршрут ловит сам и правит прежним путём."""
+    try:
+        return await call(db, **params)
+    except NotLinkedError:
+        raise
+    except NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except DebtServiceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 def _verify_telegram_data(init_data: str, max_age_sec: int | None = _AUTH_DATE_MAX_AGE_SEC) -> int | None:
