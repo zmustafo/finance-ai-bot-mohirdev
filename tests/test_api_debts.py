@@ -1,11 +1,14 @@
-"""Маршруты записи долгов (api/routers/debts.py) пишут только через сервис core/services/debts.py: приложение API
+"""Маршруты долгов (api/routers/debts.py) пишут и читают только через сервис core/services/debts.py: приложение API
 в процессе на тестовой базе, правило «одной правды» — assert_one_truth из tests/test_debt_service.py."""
+from datetime import datetime
 from decimal import Decimal
 
 import pytest
 
 from api import main as api_main
 from api.deps import get_owner_id
+from core.services import debts as service
+from db.models import Debt, DebtLink, Transaction
 from test_debt_service import USER, add_old_debt, assert_one_truth, database, fetch, statements
 
 DEBTS = "SELECT id, direction, person_name, amount, paid_amount, currency, status, is_active FROM debts ORDER BY id"
@@ -289,3 +292,101 @@ async def test_delete_of_removed_or_foreign_operation_is_deleted_false(client, f
     assert await ok(await client.delete(f"/api/transactions/{returned['id']}")) == {"deleted": True}
     assert await ok(await client.delete(f"/api/transactions/{returned['id']}")) == {"deleted": False}
     await assert_one_truth(fresh_engine)
+
+
+# --- Чтение: список и карточка людей только через сервис (шаг 10 плана) ---------------------------------------
+
+def remainders(totals: dict, direction: str) -> dict:
+    """Остатки сервиса (debt_totals) в форме ответа API: валюта → число, только больше нуля."""
+    return {currency: float(value) for (side, currency), value in totals.items() if side == direction and value > 0}
+
+
+async def add_bot_debt(sessions, person_name: str, amount: Decimal, due_date=None) -> int:
+    """Долг, выданный ботом: строка debts и операция выдачи без имени, связанная с долгом только связью issue."""
+    async with sessions() as session:
+        debt = Debt(user_id=USER, direction="they_owe", person_name=person_name, amount=amount, paid_amount=0,
+                    currency="UZS", status="active", due_date=due_date)
+        operation = Transaction(user_id=USER, type="expense", amount=amount, currency="UZS",
+                                category="Долг выдан", source="debt_given", person_name=None)
+        session.add_all([debt, operation])
+        await session.flush()
+        session.add(DebtLink(debt_id=debt.id, transaction_id=operation.id, role="issue", amount=amount))
+        await session.commit()
+        return operation.id
+
+
+@pytest.mark.anyio
+async def test_persons_list_remainders_equal_debt_totals_with_nearest_due(client, scenario_sessions, fresh_engine):
+    """Защищает: остатки списка людей равны debt_totals сервиса, и для долга бота без имени в операции; старый
+    код валюты (EUR) — своей строкой; 12.50 — без округления; due — ближайший срок пары; человек без операций —
+    в конце списка, total_count — число операций истории, active_count — 1 при остатке."""
+    await ok(await client.post("/api/debts/persons", json={"person_name": "Камола"}))
+    await add_old_debt(scenario_sessions, "EUR", Decimal("500"))
+    await create(client, 100, currency="USD", due_date="2026-12-30")
+    await create(client, 40, currency="USD", due_date="2026-12-20")
+    await create(client, 70)
+    await ok(await add_tx(client, "take", 12.50, "USD"))
+    await add_bot_debt(scenario_sessions, "Жасур", Decimal("300000"), datetime(2027, 1, 5))
+
+    people = {person["person_name"]: person for person in await ok(await client.get("/api/debts/persons"))}
+
+    async with scenario_sessions() as session:
+        for name, person in people.items():
+            totals = await service.debt_totals(session, user_id=USER, person_name=name)
+            assert (person["they_owe"], person["i_owe"]) == (remainders(totals, "they_owe"),
+                                                             remainders(totals, "i_owe")), name
+    assert people["Сардор"]["they_owe"] == {"EUR": 500.0, "USD": 140.0, "UZS": 70.0}
+    assert people["Сардор"]["i_owe"] == {"USD": 12.5}
+    assert people["Сардор"]["due"] == {"they_owe": {"EUR": None, "USD": "2026-12-20", "UZS": None},
+                                       "i_owe": {"USD": None}}
+    assert people["Жасур"]["due"] == {"they_owe": {"UZS": "2027-01-05"}, "i_owe": {}}
+    assert [(p["total_count"], p["active_count"]) for p in people.values()] == [(1, 1), (5, 1), (0, 0)]
+    assert list(people) == ["Жасур", "Сардор", "Камола"]
+
+
+@pytest.mark.anyio
+async def test_person_card_shows_bot_debt_and_its_return_once(client, scenario_sessions, fresh_engine):
+    """Защищает: в карточке человека долг бота (операция без имени, только связь) и его возврат — по одному
+    разу, сначала новые; долги — в форме _fmt; остатки и срок — как в списке."""
+    issue_id = await add_bot_debt(scenario_sessions, "Жасур", Decimal("300000"))
+    returned = await ok(await add_tx(client, "receive_return", 100_000, person_name="Жасур"))
+
+    card = await ok(await client.get("/api/debts/persons/Жасур"))
+
+    assert [(t["id"], t["source"], t["amount"]) for t in card["transactions"]] == [
+        (returned["id"], "debt_returned", 100000.0), (issue_id, "debt_given", 300000.0)]
+    assert [(d["person_name"], d["amount"], d["paid_amount"], d["status"]) for d in card["debts"]] == [
+        ("Жасур", 300000.0, 100000.0, "partial")]
+    assert (card["they_owe"], card["i_owe"], card["due"]) == (
+        {"UZS": 200000.0}, {}, {"they_owe": {"UZS": None}, "i_owe": {}})
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.anyio
+async def test_person_card_debts_newest_first_old_eur_and_cents(client, scenario_sessions, fresh_engine):
+    """Защищает: долги карточки — новые сверху; старый долг EUR — 200 и своя строка; 12.50 — без округления."""
+    await add_old_debt(scenario_sessions, "EUR", Decimal("500"))
+    newer = await create(client, 12.50, currency="USD")
+
+    card = await ok(await client.get("/api/debts/persons/Сардор"))
+
+    assert [(d["id"], d["amount"], d["currency"]) for d in card["debts"]] == [
+        (newer["id"], 12.5, "USD"), (card["debts"][1]["id"], 500.0, "EUR")]
+    assert card["they_owe"] == {"EUR": 500.0, "USD": 12.5}
+    assert len(card["transactions"]) == 2
+
+
+@pytest.mark.anyio
+async def test_unknown_person_card_is_empty_and_other_user_sees_nothing(client, scenario_sessions, fresh_engine):
+    """Защищает: неизвестное имя — 200 с пустыми полями; второй пользователь не видит чужих людей ни в списке,
+    ни в карточке."""
+    empty = {"debts": [], "transactions": [], "they_owe": {}, "i_owe": {}, "due": {"they_owe": {}, "i_owe": {}}}
+    assert await ok(await client.get("/api/debts/persons/Никто")) == {"person_name": "Никто", **empty}
+    await ok(await add_tx(client, "give", 1000))
+    await add_bot_debt(scenario_sessions, "Жасур", Decimal("300000"))
+
+    api_main.app.dependency_overrides[get_owner_id] = lambda: USER + 1
+
+    assert await ok(await client.get("/api/debts/persons")) == []
+    for name in ("Сардор", "Жасур"):
+        assert await ok(await client.get(f"/api/debts/persons/{name}")) == {"person_name": name, **empty}

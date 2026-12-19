@@ -6,8 +6,8 @@ import pytest
 
 from api import main as api_main
 from api.deps import get_owner_id
+from core.services import debts as debt_service
 from db.base import engine
-from db.repositories.debt_repo import DebtRepository
 from fakes import run_budget_alerts, run_voice
 
 USER_TEXT = "Тестовому Человеку дал 500 тысяч"
@@ -64,7 +64,7 @@ async def test_server_error_is_logged_with_route_template(make_client, no_db, mo
     """Защищает: ошибка сервера (500) пишет в журнал шаблон маршрута, а не адрес запроса с именем."""
     caplog.set_level(logging.INFO)
     api_main.app.dependency_overrides[get_owner_id] = lambda: 42
-    monkeypatch.setattr(DebtRepository, "get_by_person", AsyncMock(side_effect=RuntimeError("test failure")))
+    monkeypatch.setattr(debt_service, "list_people", AsyncMock(side_effect=RuntimeError("test failure")))
     async with make_client() as client:
         response = await client.get(f"/api/debts/persons/{USER_TEXT}")
     assert response.status_code == 500
