@@ -23,7 +23,7 @@ from db.repositories.transaction_repo import TransactionRepository
 router = Router()
 
 
-@router.message(F.text & ~F.text.in_(MENU_TEXTS))
+@router.message(F.text & ~F.text.startswith("/") & ~F.text.in_(MENU_TEXTS))  # команды — их обработчикам, /history ниже
 async def handle_text_message(message: Message, state: FSMContext):
     """Ловит любой текст (не команду и не кнопку меню) и пытается распознать операцию."""
     await message.chat.do("typing")
