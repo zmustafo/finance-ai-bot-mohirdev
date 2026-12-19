@@ -6,8 +6,9 @@
 С2, С3 и С4 — tests/test_scenarios.py, «Старые записи» — tests/test_migrate_old_debts.py. Браузерные сценарии пишут
 шаги и ошибки счётчика (tests/scenario_steps.py) в файл результата (переменная E2E_METRIC_FILE, функция record);
 у тестов без счётчика ошибка «после» — их итог XFAIL, FAILED или ERROR. «Сейчас» — шаги по коду v0.9.0 из PRD
-и ошибки прогона docs/metric-before.md. Итог ошибок — по пяти сценариям PRD С1–С5. Тест упал или пропущен,
-сценария нет в файле результата или теста нет в сводке pytest — код выхода 1, таблица не печатается.
+(у С3 и С4 — из docs/metric-before.md) и ошибки прогона docs/metric-before.md. Итог ошибок — по пяти сценариям
+PRD С1–С5. Тест упал или пропущен, сценария нет в файле результата или теста нет в сводке pytest — код выхода 1,
+таблица не печатается.
 Тест — tests/test_metric.py.
 """
 import json
@@ -26,7 +27,7 @@ C3_TEST = "tests/test_scenarios.py::test_c3_partial_return_by_text"
 C3_TESTS = tuple(f"{C3_TEST}[{case}]" for case in ("text", "voice"))  # тест С3 с параметрами: текст и голос
 C4_TEST = "tests/test_scenarios.py::test_c4_voice_debt_visible_in_mini_app"
 OLD_TESTS = "tests/test_migrate_old_debts.py"
-NOW_STEPS = "шаги — по коду v0.9.0"
+NOW_STEPS = "шаги — по коду v0.9.0, у С3 и С4 — из docs/metric-before.md"  # у них в таблице PRD шагов «сейчас» нет
 NOW_ERRORS = "ошибки — прогон на 0.11.6–0.11.7, код каналов долгов равен v0.9.0 (docs/metric-before.md)"
 PRD_SCENARIOS = ("С1", "С2", "С3", "С4", "С5")
 NO_COUNTER = "тест шагов не считает: бот в нём — вызовы обработчиков, Mini App — запросы API"

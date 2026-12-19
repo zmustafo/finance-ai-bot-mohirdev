@@ -123,6 +123,7 @@ def test_xfail_scenario_counts_as_error_and_now_comes_from_measurement(tmp_path)
     assert _after(rows, C3) == "1"
     assert [_row(rows, name)[1] for name in (C1_NEW, C1_KNOWN, FULL_RETURN)] == ["9", "6", "6"]
     assert "по коду v0.9.0" in text and "прогон на 0.11.6–0.11.7, код каналов долгов равен v0.9.0" in text
+    assert "у С3 и С4 — из docs/metric-before.md" in text  # у С3 и С4 шагов «сейчас» в таблице PRD нет
     assert "речь и ИИ-разбор подменены" in text
 
 
@@ -175,6 +176,17 @@ def test_command_refuses_without_green_run(monkeypatch, capsys):
         assert metric.main() == 1, case
         printed = capsys.readouterr()
         assert printed.out == "" and "Метрика не посчитана" in printed.err, case
+
+
+def test_skipped_non_browser_test_refuses(monkeypatch, capsys):
+    """Защищает от тихого нуля: небраузерный тест строки (С2) пропущен, а pytest вернул 0 — команда отказывает
+    и называет тест. Без отказа пропуск дал бы в строке С2 ноль ошибок «после»: SKIPPED — не XFAIL, FAILED и ERROR."""
+    green_without_c2 = GREEN.replace(f"PASSED {metric.C2_TEST}\n", "")
+    monkeypatch.setattr(metric, "subprocess", _pytest(green_without_c2, skipped=(metric.C2_TEST,)))
+
+    assert metric.main() == 1
+    printed = capsys.readouterr()
+    assert printed.out == "" and f"пропущены: ['{metric.C2_TEST}']" in printed.err
 
 
 def test_skipped_test_is_named_in_refusal(monkeypatch, capsys):
