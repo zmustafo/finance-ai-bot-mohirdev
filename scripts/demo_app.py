@@ -2,7 +2,7 @@
 и тестовый токен бота (как в tests/conftest.py), база finance_demo из scripts/seed_demo.py. Бот не запускается.
 
     python -m scripts.demo_app          сервер и адрес Mini App со входом демо-пользователя; Ctrl+C — остановить
-    python -m scripts.demo_app --shots  три снимка экрана в docs/readme/ и остановить (нужны playwright и Edge)
+    python -m scripts.demo_app --shots  восемь снимков экрана в docs/readme/ и остановить (нужны playwright и Edge)
 
 До запуска: python -m scripts.seed_demo и сборка Mini App (cd mini_app, npm ci, npm run build). Адрес действует
 сутки: initData в нём подписан тестовым токеном, а API принимает подпись не старше суток.
@@ -25,10 +25,7 @@ from scripts.seed_demo import DEMO_ENV, DEMO_USER_ID
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 8000
 BASE = f"http://127.0.0.1:{PORT}"
-# (вкладка, файл, до какой строки прокрутить): на «Мониторинге» сверху — сегодняшние операции по долгам,
-# под ними — «Кофе», первая обычная операция, и обычные доходы и расходы по категориям
-SHOTS = (("Главная", "01-dashboard.png", None), ("Мониторинг", "02-transactions.png", "Кофе"),
-         ("Долги", "03-debts.png", None))
+SCREEN = {"width": 390, "height": 844}
 
 
 def sign_init_data(user_id: int, first_name: str) -> str:
@@ -60,33 +57,84 @@ def start_server() -> subprocess.Popen:
     sys.exit("Сервер не ответил на /health за 30 секунд")
 
 
+def shoot(page, name: str, anchor) -> None:
+    """Снимок, когда на экране данные, а не заглушка загрузки (anchor — их текст или строка), и anchor не двигается:
+    проверка устойчивости Playwright — рамка элемента одна два кадра подряд, — а не пауза на анимацию."""
+    anchor.wait_for()
+    anchor.scroll_into_view_if_needed()  # ждёт устойчивости; anchor уже в кадре — не прокручивает
+    page.screenshot(path=ROOT / "docs" / "readme" / name, animations="disabled")
+    print("Снимок:", f"docs/readme/{name}")
+
+
+def uzbek_settings(route) -> None:
+    """Язык экран берёт из настроек пользователя в базе, у «Демо» — ru: для снимка на узбекском подменяем ответ."""
+    response = route.fetch()
+    route.fulfill(response=response, json={**response.json(), "lang": "uz"})
+
+
+def open_app(browser, url: str, theme: str, lang: str):
+    """Mini App в новом временном профиле: тема — в localStorage до загрузки страницы, язык — ответом настроек."""
+    context = browser.new_context(viewport=SCREEN, device_scale_factor=2)
+    context.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+    if lang == "uz":
+        context.route("**/api/users/settings", uzbek_settings)
+    page = context.new_page()
+    page.on("pageerror", lambda error: print("Ошибка страницы:", error))
+    page.goto(url)
+    return page
+
+
 def take_shots(url: str) -> None:
-    """Edge без окна (временный профиль), экран 390×844, масштаб 2; вкладки — кликами, как у пользователя,
-    «Мониторинг» — прокруткой до первой обычной операции."""
-    from playwright.sync_api import sync_playwright  # зависимость только для разработки
+    """Edge без окна, экран 390×844, масштаб 2; вкладки и кнопки — кликами, как у пользователя. Тёмная тема и
+    русский, как у прежних снимков; список «Долгов» — ещё в светлой теме и на узбекском."""
+    from playwright.sync_api import expect, sync_playwright  # зависимость только для разработки
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge")
-        page = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
-        page.on("pageerror", lambda error: print("Ошибка страницы:", error))
-        page.goto(url)
-        for tab, name, scroll_to in SHOTS:
-            page.get_by_role("button", name=tab, exact=True).click()  # ждёт, пока уйдёт заставка
-            page.wait_for_load_state("networkidle")
-            page.evaluate("window.scrollTo(0, 0)")
-            if scroll_to:  # строка операции — верхней в кадре
-                page.get_by_text(scroll_to, exact=True).evaluate(
-                    "el => el.closest('[style*=\"cursor: pointer\"]').scrollIntoView({block: 'start'})")
-            # shortcut: пауза на анимации и данные, а не ожидание данных — локальному API хватает;
-            # на снимке заглушки загрузки — ждать текст экрана
-            page.wait_for_timeout(1500)
-            page.screenshot(path=ROOT / "docs" / "readme" / name)
+        page = open_app(browser, url, "dark", "ru")
+        page.get_by_role("button", name="Главная", exact=True).click()  # ждёт, пока уйдёт заставка
+        debts_block = page.locator('[data-debts="i_owe"]')
+        debts_block.wait_for()
+        # карточка «Долги» — последняя на главной; верх кадра — край карточки «Прогноз на месяц», а не середина
+        # текста, и под ней до нижнего меню помещается вся карточка долгов по валютам
+        fits = debts_block.evaluate("""el => {
+            const card = el.parentElement.parentElement;  // ячейка → сетка → карточка «Долги»
+            [...card.parentElement.children].find(c => c.textContent.includes('Прогноз на месяц'))
+                .scrollIntoView({block: 'start'});
+            return card.getBoundingClientRect().bottom <= document.querySelector('nav').getBoundingClientRect().top;
+        }""")
+        if not fits:
+            sys.exit("Карточка «Долги» на главной уходит под нижнее меню — снимок 01 не снят")
+        shoot(page, "01-dashboard.png", debts_block)
+        # на «Мониторинге» сверху — сегодняшние операции по долгам, «Кофе» — первая обычная: её строка — верхней
+        page.get_by_role("button", name="Мониторинг", exact=True).click()
+        coffee = page.get_by_text("Кофе", exact=True)
+        coffee.wait_for()
+        coffee.evaluate("el => el.closest('[style*=\"cursor: pointer\"]').scrollIntoView({block: 'start'})")
+        shoot(page, "02-transactions.png", coffee)
+        page.get_by_role("button", name="Долги", exact=True).click()
+        page.evaluate("window.scrollTo(0, 0)")
+        shoot(page, "03-debts.png", page.locator('.debts-list[data-state="list"] .row').first)
+        page.locator(".debts-list .bar button").click()  # «Новый долг»
+        shoot(page, "04-debts-new.png", page.locator("#sheet-title"))
+        page.keyboard.press("Escape")
+        page.locator('.row.they:has-text("Тимур") .row-main').click()
+        shoot(page, "05-debts-person.png", page.locator('.debts-person[data-state="ready"] .bal').first)
+        page.locator('.debts-person .bal[data-dir="they_owe"][data-cur="UZS"] .btn-2').click()  # «Вернул часть»
+        page.locator('.sheet .chip[data-pct="50"]').click()
+        expect(page.locator("#f-pamount")).not_to_have_value("")
+        shoot(page, "06-debts-partial.png", page.locator("#sheet-title"))
+        for theme, lang, tab, name in (("light", "ru", "Долги", "07-debts-light.png"),
+                                       ("dark", "uz", "Qarzlar", "08-debts-uz.png")):
+            page = open_app(browser, url, theme, lang)
+            page.get_by_role("button", name=tab, exact=True).click()  # узбекская подпись — когда пришли настройки
+            shoot(page, name, page.locator('.debts-list[data-state="list"] .row').first)
         browser.close()
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m scripts.demo_app", description="Mini App на демо-данных.")
-    parser.add_argument("--shots", action="store_true", help="снять три экрана в docs/readme/ и остановить сервер")
+    parser.add_argument("--shots", action="store_true", help="снять восемь экранов в docs/readme/ и остановить сервер")
     args = parser.parse_args(argv)
     if not (ROOT / "mini_app" / "dist" / "index.html").exists():
         sys.exit("Нет сборки Mini App: cd mini_app, npm ci, npm run build")
@@ -96,7 +144,6 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.shots:
             take_shots(url)
-            print("Снимки:", ", ".join(f"docs/readme/{name}" for _, name, _ in SHOTS))
         else:
             print(f"Mini App на демо-данных — открой в браузере (адрес действует сутки):\n{url}\nCtrl+C — остановить")
             server.wait()
