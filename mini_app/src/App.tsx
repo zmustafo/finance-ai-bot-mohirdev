@@ -1,6 +1,6 @@
 import React, { useEffect, useState, createContext, useContext } from 'react'
 import { haptic } from './utils/haptic'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion'
 import Dashboard from './pages/Dashboard'
 import Debts from './pages/Debts'
 import Transactions from './pages/Transactions'
@@ -238,6 +238,8 @@ export default function App() {
 
   return (
     <AppContext.Provider value={{ refreshKey, triggerRefresh, lang, setLang, theme, setTheme }}>
+      {/* prefers-reduced-motion: анимации framer-motion (вкладки, полоска меню, экраны долгов) без движения */}
+      <MotionConfig reducedMotion="user">
       <AnimatePresence>
         {showSplash && <SplashScreen key="splash" onDone={handleSplashDone} lang={lang} />}
       </AnimatePresence>
@@ -296,7 +298,8 @@ export default function App() {
                   <motion.div
                     layoutId="nav-indicator"
                     style={{
-                      position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
+                      // по центру без transform: layoutId framer-motion перезаписывает transform, и полоска съезжала вправо
+                      position: 'absolute', top: 0, left: 0, right: 0, margin: '0 auto',
                       width: 32, height: 2, background: 'var(--accent)',
                       borderRadius: '0 0 2px 2px',
                     }}
@@ -323,6 +326,7 @@ export default function App() {
           onSuccess={() => { setAddOpen(false); triggerRefresh() }}
         />
       </div>
+      </MotionConfig>
     </AppContext.Provider>
   )
 }

@@ -719,12 +719,13 @@ export default function Dashboard() {
               </p>
             )
             return (they.length > 0 || me.length > 0) && (
-            <motion.div
+            <motion.section
+              aria-labelledby="home-debts"
               initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2, duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] as [number,number,number,number] }}
               style={{ background: 'var(--surface)', borderRadius: 20, border: '1px solid var(--border)', padding: 18, marginBottom: 12 }}
             >
-              <p style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>{t.dashboard.debts}</p>
+              <h2 id="home-debts" style={{ fontSize: 14, fontWeight: 700, margin: '0 0 14px' }}>{t.dashboard.debts}</h2>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 {they.length > 0 && (
                   <div data-debts="they_owe" style={{ background: 'var(--green-bg)', border: '1px solid rgba(0,212,170,0.2)', borderRadius: 14, padding: 12 }}>
@@ -739,7 +740,7 @@ export default function Dashboard() {
                   </div>
                 )}
               </div>
-            </motion.div>
+            </motion.section>
             )
           })()}
 
