@@ -4,22 +4,16 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, NaiveDatetime, StringConstraints, field_validator, model_validator
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.deps import call_debt_service, get_db, get_owner_id
 from core.services import debts as service
 from core.services.debts import Currency, Direction
 from db.models import DebtLink
-from db.models.debt import Debt
-from db.models.transaction import Transaction as TxModel
 from db.repositories.debt_repo import DebtRepository
-from db.repositories.transaction_repo import TransactionRepository
 
 router = APIRouter()
-
-AUTO_SOURCES = ("debt_given", "debt_taken", "debt_returned", "debt_paid")
-
 
 _MAX_AMOUNT = 1_000_000_000
 _ALLOWED_DIRECTIONS = {"i_owe", "they_owe"}
@@ -100,85 +94,45 @@ async def create_person(
     return {"person_name": body.person_name.strip(), "created": True}
 
 
+def _sides(person: service.Person) -> dict:
+    """Остатки человека и ближайшие сроки по направлению и валюте — только пары с остатком больше нуля."""
+    open_pairs = [(pair, value) for pair, value in sorted(person.totals.items()) if value > 0]
+    sides = {"they_owe": {}, "i_owe": {}, "due": {"they_owe": {}, "i_owe": {}}}
+    for (direction, currency), value in open_pairs:
+        due = person.nearest_due.get((direction, currency))
+        sides[direction][currency] = float(value)
+        sides["due"][direction][currency] = due.isoformat() if due else None
+    return sides
+
+
+def _fmt_tx(t) -> dict:
+    return {
+        "id": t.id,
+        "type": t.type,
+        "amount": float(t.amount),
+        "currency": t.currency,
+        "category": t.category,
+        "description": t.description,
+        "source": t.source,
+        "date": t.date.isoformat(),
+    }
+
+
 @router.get("/persons")
 async def list_persons(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    # Уникальные имена из якорных debt-записей (включая только что созданных без транзакций)
-    debt_names_res = await db.execute(
-        select(Debt.person_name)
-        .where(Debt.user_id == user_id, Debt.is_active == True)
-        .distinct()
-    )
-    person_names: set[str] = {row[0] for row in debt_names_res}
-
-    # Агрегат по транзакциям: сумма по person_name / source / currency
-    tx_res = await db.execute(
-        select(
-            TxModel.person_name,
-            TxModel.source,
-            TxModel.currency,
-            func.sum(TxModel.amount).label("total"),
-            func.count().label("cnt"),
-        )
-        .where(
-            TxModel.user_id == user_id,
-            TxModel.is_active == True,
-            TxModel.source.in_(AUTO_SOURCES),
-            TxModel.person_name.isnot(None),
-        )
-        .group_by(TxModel.person_name, TxModel.source, TxModel.currency)
-    )
-
-    # Дата последней транзакции — для сортировки списка
-    latest_res = await db.execute(
-        select(
-            TxModel.person_name,
-            func.max(TxModel.date).label("latest"),
-        )
-        .where(
-            TxModel.user_id == user_id,
-            TxModel.is_active == True,
-            TxModel.source.in_(AUTO_SOURCES),
-            TxModel.person_name.isnot(None),
-        )
-        .group_by(TxModel.person_name)
-    )
-    latest_dates = {row.person_name: row.latest for row in latest_res}
-
-    persons: dict[str, dict] = {
-        n: {"person_name": n, "they_owe": {}, "i_owe": {}, "total_count": 0, "active_count": 0}
-        for n in person_names
-    }
-    for row in tx_res:
-        n, src, cur, tot, cnt = row.person_name, row.source, row.currency, float(row.total), int(row.cnt)
-        if n not in persons:
-            persons[n] = {"person_name": n, "they_owe": {}, "i_owe": {}, "total_count": 0, "active_count": 0}
-        persons[n]["total_count"] += cnt
-        if src == "debt_given":
-            persons[n]["they_owe"][cur] = persons[n]["they_owe"].get(cur, 0) + tot
-        elif src == "debt_returned":
-            persons[n]["they_owe"][cur] = persons[n]["they_owe"].get(cur, 0) - tot
-        elif src == "debt_taken":
-            persons[n]["i_owe"][cur] = persons[n]["i_owe"].get(cur, 0) + tot
-        elif src == "debt_paid":
-            persons[n]["i_owe"][cur] = persons[n]["i_owe"].get(cur, 0) - tot
-
+    """Люди с остатками и сроками — только из сервиса долгов; новые по последней операции вверх, без операций — в конец."""
     result = []
-    for p in persons.values():
-        for cur in list(p["they_owe"]):
-            if p["they_owe"][cur] <= 0:
-                del p["they_owe"][cur]
-        for cur in list(p["i_owe"]):
-            if p["i_owe"][cur] <= 0:
-                del p["i_owe"][cur]
-        p["active_count"] = int(bool(p["they_owe"] or p["i_owe"]))
-        result.append(p)
-
-    # Сортировка: по дате последней транзакции (новые вверх), без транзакций — в конец
-    result.sort(key=lambda p: latest_dates.get(p["person_name"]) or datetime.min, reverse=True)
-    return result
+    for person in await service.list_people(db, user_id=user_id):
+        history = await service.person_history(db, user_id=user_id, person_name=person.name)
+        sides = _sides(person)
+        result.append((history[0].date if history else datetime.min, {
+            "person_name": person.name, **sides, "total_count": len(history),
+            "active_count": int(bool(sides["they_owe"] or sides["i_owe"]))}))
+    result.sort(key=lambda item: item[0], reverse=True)
+    return [person for _, person in result]
 
 
 @router.get("/persons/{person_name}")
@@ -187,26 +141,15 @@ async def get_person_detail(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    debt_repo = DebtRepository(db)
-    tx_repo = TransactionRepository(db)
-    debts = await debt_repo.get_by_person(user_id, person_name)
-    transactions = await tx_repo.get_by_person(user_id, person_name)
+    """Карточка человека: его долги (новые сверху), история по связям и по имени, остатки и сроки — из сервиса."""
+    people = await service.list_people(db, user_id=user_id)
+    person = next((p for p in people if p.name == person_name), service.Person(person_name, {}, {}, ()))
+    transactions = await service.person_history(db, user_id=user_id, person_name=person_name)
     return {
         "person_name": person_name,
-        "debts": [_fmt(d) for d in debts],
-        "transactions": [
-            {
-                "id": t.id,
-                "type": t.type,
-                "amount": float(t.amount),
-                "currency": t.currency,
-                "category": t.category,
-                "description": t.description,
-                "source": t.source,
-                "date": t.date.isoformat(),
-            }
-            for t in transactions
-        ],
+        "debts": [_fmt(d) for d in reversed(person.debts)],
+        "transactions": [_fmt_tx(t) for t in transactions],
+        **_sides(person),
     }
 
 
