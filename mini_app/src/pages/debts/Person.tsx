@@ -69,11 +69,14 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
   const ts = translations[lang].debtsSheet
   const tReports = translations[lang].reports
 
+  const loadSeq = useRef(0)  // номер последней загрузки: поздний ответ прежней не затирает свежую карточку
   const load = useCallback((silent = false) => {
+    const seq = ++loadSeq.current
+    const latest = () => seq === loadSeq.current
     if (!silent) setLoading(true)
     // сбой: data не трогаем — первая загрузка покажет ошибку с «Повторить», тихая оставит прежнюю карточку
-    getPersonDetail(personName).then(d => { setData(d); setReloadFailed(false) })
-      .catch(() => setReloadFailed(true)).finally(() => setLoading(false))
+    getPersonDetail(personName).then(d => { if (latest()) { setData(d); setReloadFailed(false) } })
+      .catch(() => { if (latest()) setReloadFailed(true) }).finally(() => { if (latest()) setLoading(false) })
   }, [personName])
 
   // первая загрузка — с заглушками (loading с начала true), повторные по reloadKey — без них

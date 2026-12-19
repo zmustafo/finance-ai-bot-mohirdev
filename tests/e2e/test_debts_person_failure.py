@@ -112,6 +112,55 @@ def test_person_quiet_reload_failure_keeps_card(mini_app):
     expect(page.get_by_role("alert")).to_have_count(0)
 
 
+def _give_debt(page, amount: str) -> None:
+    """Карточка открыта: «Я дал в долг», сумма, «✓ Сохранить» — лист закрылся."""
+    page.get_by_role("button", name="Я дал в долг", exact=True).click()
+    sheet = page.get_by_role("dialog", name="Новый долг")
+    sheet.get_by_label("Сумма").fill(amount)
+    sheet.get_by_role("button", name="✓ Сохранить").click()
+    expect(sheet).to_be_hidden()
+
+
+def test_person_late_reload_answer_does_not_overwrite_newer_card(mini_app):
+    """Две тихие перезагрузки карточки подряд, ответ первой пришёл после второй (медленная сеть): на карточке
+    остаются данные второй — остаток 260 000 и три операции. Поздний ответ — снимок сервера на момент первого
+    запроса: 250 000 и две операции; он карточку не затирает, иначе человек увидит прежний остаток и сохранит
+    долг ещё раз (замечание независимой проверки выпуска 0.15.0)."""
+    mini_app.seed()
+    mini_app.open_app()
+    mini_app.open_debts_tab()
+    page = mini_app.page
+    page.get_by_role("button", name=re.compile(r"^Азиз\s")).first.click()
+    history = page.get_by_role("region", name="История операций").get_by_role("listitem")
+    expect(history).to_have_count(1)
+    held = []
+
+    def hold_first_get(route) -> None:
+        if route.request.method == "GET" and not held:
+            held.append((route, route.fetch()))  # ответ сервера на момент запроса — странице позже
+        else:
+            route.fallback()
+
+    page.route(PERSON_GET, hold_first_get)
+    _give_debt(page, "50000")
+    for _ in range(50):  # перехват срабатывает внутри вызовов Playwright — ждём GET после сохранения
+        if held:
+            break
+        page.wait_for_timeout(100)
+    assert held, "GET карточки после сохранения не пришёл"
+    _give_debt(page, "10000")
+    expect(page.get_by_role("button", name="Частичный возврат: остаток 260 000 UZS")).to_be_visible()
+    expect(history).to_have_count(3)
+
+    route, stale = held[0]
+    route.fulfill(response=stale)
+    page.evaluate("() => new Promise(resolve => setTimeout(resolve, 300))")
+
+    expect(page.get_by_role("button", name="Частичный возврат: остаток 250 000 UZS")).to_have_count(0)
+    expect(page.get_by_role("button", name="Частичный возврат: остаток 260 000 UZS")).to_be_visible()
+    expect(history).to_have_count(3)
+
+
 @pytest.mark.parametrize("mini_app", [{"lang": lang, "theme": theme} for lang in ("ru", "uz")
                                       for theme in ("light", "dark")], indirect=True, ids=lambda p: "-".join(p.values()))
 def test_person_load_failure_screen(mini_app, tmp_path):
