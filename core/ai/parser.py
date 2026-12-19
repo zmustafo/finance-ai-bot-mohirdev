@@ -5,6 +5,7 @@ AI-парсер текстовых сообщений.
 """
 import json
 import re
+from decimal import Decimal
 from html import escape
 from typing import Any
 
@@ -179,6 +180,12 @@ def _sanitize_input(text: str) -> str:
     return text[:_MAX_INPUT_LEN]
 
 
+def _valid_amount(amount: Any) -> bool:
+    """Число в допустимом диапазоне. bool — подкласс int, а NaN из json.loads не равен ни одному
+    числу: прямое сравнение «0 < amount <= предел» отсекает NaN и бесконечность, обратное — нет."""
+    return isinstance(amount, (int, float)) and not isinstance(amount, bool) and 0 < amount <= _MAX_AMOUNT
+
+
 def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
     """
     Валидирует ответ Claude — защита от prompt injection,
@@ -193,7 +200,7 @@ def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
     if op_type in ("expense", "income"):
         amount = data.get("amount")
         # amount должен быть числом в допустимом диапазоне
-        if not isinstance(amount, (int, float)) or amount <= 0 or amount > _MAX_AMOUNT:
+        if not _valid_amount(amount):
             return {"type": "unknown", "message": "Некорректная сумма"}
 
         currency = data.get("currency", "UZS")
@@ -208,7 +215,7 @@ def _validate_parsed(data: dict[str, Any]) -> dict[str, Any]:
 
     elif op_type in ("debt_gave", "debt_received"):
         amount = data.get("amount")
-        if not isinstance(amount, (int, float)) or amount <= 0 or amount > _MAX_AMOUNT:
+        if not _valid_amount(amount):
             return {"type": "unknown", "message": "Некорректная сумма долга"}
 
         person = data.get("person_name", "")
@@ -252,12 +259,19 @@ async def parse_text(text: str) -> dict:
     return _validate_parsed(parsed)
 
 
+def format_amount(amount, currency) -> str:
+    """Сумма с валютой без округления (HTML): целая — «300,000 UZS», дробная — «12.50 USD»."""
+    value = Decimal(str(amount))
+    digits = 0 if value == value.to_integral_value() else max(2, -value.normalize().as_tuple().exponent)
+    return f"{value:,.{digits}f} {escape(str(currency))}"
+
+
 def format_confirmation_text(parsed: dict) -> str:
     """Карточка подтверждения (HTML): значения из текста пользователя экранированы."""
     op_type = parsed.get("type")
     amount = parsed.get("amount", 0)
     currency = parsed.get("currency", "UZS")
-    amount_str = f"{amount:,.0f} {escape(str(currency))}"
+    amount_str = format_amount(amount, currency)
 
     if op_type == "expense":
         category = parsed.get("category", "Прочее")

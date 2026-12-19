@@ -1,7 +1,7 @@
 """Перенос старых записей (этап 1б, F2): db/migrate_old_debts.py на базе формы v0.9.0 со всеми девятью видами
 (docs/ARCHITECTURE.md, раздел 3, «Старые записи»). Скрипт запускается только на тестовых базах finance_test_*."""
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Optional
@@ -65,7 +65,8 @@ EXPECTED_TOTALS = {
     B: {("they_owe", "UZS"): D(390000)},
 }
 # Возврат части на перенесённые долги: пользователь, направление, человек, сумма, валюта — виды 1 и 2, вид 1
-# из ИИ-разбора, виды 3, 5, 6 и 7, второй пользователь, человек с двумя долгами
+# из ИИ-разбора, виды 3, 5, 6 и 7, второй пользователь, человек с двумя долгами, долг с кодом валюты не из
+# списка — в его валюте (вопрос 41)
 REPAYMENTS = [
     (A, "they_owe", "Сардор", D(50000), "UZS"),
     (A, "i_owe", "Ольга", D(50), "USD"),
@@ -74,6 +75,7 @@ REPAYMENTS = [
     (A, "they_owe", "Дилшод", D(100000), "UZS"),
     (B, "they_owe", "Сардор", D(10000), "UZS"),
     (B, "they_owe", "Лола", D(5000), "UZS"),
+    (A, "they_owe", "Жасур", D(10), "EUR"),
 ]
 # Отчёт пробного прогона этой базы: начало заголовка раздела → его пункты. Номера — по порядку строк в conftest.py
 DRY_RUN_REPORT = {
@@ -358,13 +360,13 @@ def test_cli_prints_dry_run_and_exits_with_refusal_text(v090_db_url, monkeypatch
 @pytest.mark.anyio
 async def test_service_repays_migrated_debts_after_apply(v090_db_url, v090_engine):
     """Защищает переход на сервис этапа 1а: если новая версия запущена до переноса, возврат на старый долг
-    отказывает («сначала перенос»); после --apply возврат части проходит на долги видов 1–3, 5–7 в валюте из
-    списка, остатки уменьшаются на его сумму, база верна по разделу 3; код валюты не из списка — отказ, как до
-    переноса (вопрос 41)."""
+    отказывает («пока нельзя изменить»); после --apply возврат части проходит на долги видов 1–3, 5–7 и на старый
+    долг с кодом валюты не из списка — в его валюте (вопрос 41); остатки уменьшаются на его сумму, база верна
+    по разделу 3."""
     async with v090_engine.begin() as conn:  # старт новой версии создаёт таблицу связей
         await conn.run_sync(Base.metadata.create_all, tables=[DebtLink.__table__])
     async with AsyncSession(v090_engine) as session:
-        with pytest.raises(service.DebtServiceError, match="сначала перенос"):
+        with pytest.raises(service.DebtServiceError, match="^Этот долг пока нельзя изменить"):
             await service.repay_debts(session, user_id=A, direction="they_owe", person_name="Сардор",
                                       amount=D(50000), currency="UZS")
 
@@ -374,15 +376,37 @@ async def test_service_repays_migrated_debts_after_apply(v090_db_url, v090_engin
         for user_id, direction, name, amount, currency in REPAYMENTS:
             await service.repay_debts(session, user_id=user_id, direction=direction, person_name=name,
                                       amount=amount, currency=currency)
-        with pytest.raises(service.DebtServiceError, match="Валюта — одна из"):
-            await service.repay_debts(session, user_id=A, direction="they_owe", person_name="Жасур",
-                                      amount=D(10), currency="EUR")
         totals = {user_id: await service.debt_totals(session, user_id=user_id) for user_id in EXPECTED_TOTALS}
     await assert_migrated(v090_engine)
     expected = {user_id: dict(user_totals) for user_id, user_totals in EXPECTED_TOTALS.items()}
     for user_id, direction, _, amount, currency in REPAYMENTS:
         expected[user_id][(direction, currency)] -= amount
     assert totals == expected
+
+
+@pytest.mark.anyio
+async def test_people_and_history_after_apply_show_bot_operations_once(v090_db_url, v090_engine):
+    """Защищает чтение для каналов на перенесённой базе: у «Сардор» видны выдача бота без person_name и возврат
+    200 000 — каждая один раз, снятый возврат 50 000 и доход «Сардор вернул 40 000» (вид 9) не видны; у «Дилшод»
+    операции и со связью, и с person_name — без повторов; записи второго пользователя не видны. Люди — из строк
+    debts и операций долга с именем, человек без долга (вид 4) — с пустыми остатками, остатки — как debt_totals."""
+    await migrate.run(v090_db_url, apply=True)
+
+    async with AsyncSession(v090_engine) as session:
+        sardor = await service.person_history(session, user_id=A, person_name="Сардор")
+        dilshod = await service.person_history(session, user_id=A, person_name="Дилшод")
+        people = {person.name: person for person in await service.list_people(session, user_id=A)}
+        totals = {name: await service.debt_totals(session, user_id=A, person_name=name) for name in people}
+
+    assert [(t.user_id, t.description, t.amount) for t in sardor] == [
+        (A, "Вернул долг: Сардор", D(200000)), (A, "Дал в долг: Сардор", D(500000))]
+    assert [(t.user_id, t.person_name, t.source, t.amount) for t in dilshod] == [
+        (A, "Дилшод", "debt_returned", D(150000)), (A, "Дилшод", "debt_given", D(400000))]
+    assert set(people) == {"Азиз", "Бекзод", "Дилшод", "Жасур", "Камола", "Нодира", "Ольга", "Сардор", "Тимур",
+                           "Шахло"}
+    assert {name: person.totals for name, person in people.items()} == totals
+    assert (people["Камола"].totals, people["Камола"].debts) == ({}, ())
+    assert people["Ольга"].nearest_due == {("i_owe", "USD"): datetime(2026, 12, 20)}
 
 
 @pytest.mark.anyio

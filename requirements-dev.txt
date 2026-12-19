@@ -1,3 +1,4 @@
 # Пакеты для тестов: pip install -r requirements-dev.txt (ставит и requirements.txt)
 -r requirements.txt
 pytest==9.2.0
+playwright==1.66.0  # браузерный автотест tests/e2e — запускает Edge этого компьютера

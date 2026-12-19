@@ -161,7 +161,9 @@ async def test_no_rights_on_tables_of_existing_database_gives_one_line(fresh_db_
 
 @pytest.mark.parametrize("url", ["://postgres:secret@127.0.0.1/finance_demo",
                                  "postgresql+asyncpg://postgres:secret@127.0.0.1:port/finance_demo",
-                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:99999/finance_demo"])
+                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:99999/finance_demo",
+                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:0/finance_demo",
+                                 "postgresql+asyncpg://postgres:secret@127.0.0.1:65536/finance_demo"])
 def test_unparseable_address_refused_in_one_line_without_password(url, monkeypatch):
     """Адрес, который не разобрать, — отказ одной строкой до подключения, без пароля из адреса и без трассировки."""
     monkeypatch.setattr(seed_demo, "create_async_engine", lambda *args, **kwargs: pytest.fail("подключение до отказа"))

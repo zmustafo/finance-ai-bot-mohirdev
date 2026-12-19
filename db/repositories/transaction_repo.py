@@ -85,6 +85,7 @@ class TransactionRepository:
                 Transaction.is_active == True,
                 Transaction.date >= date_from,
                 Transaction.date < date_to,
+                or_(Transaction.source.is_(None), ~Transaction.source.in_(self.DEBT_SOURCES)),
             )
             .group_by(Transaction.type, Transaction.currency)
         )
@@ -97,6 +98,8 @@ class TransactionRepository:
 
     # Источники транзакций, созданных автоматически (кредиты/долги)
     AUTO_SOURCES = ("credit_payment", "debt_given", "debt_taken", "debt_returned", "debt_paid")
+    # Операции по долгам — не доход и не расход месяца (F6)
+    DEBT_SOURCES = ("debt_given", "debt_taken", "debt_returned", "debt_paid")
 
     async def get_category_stats(self, user_id: int, year: int, month: int) -> list[dict]:
         date_from = datetime(year, month, 1)

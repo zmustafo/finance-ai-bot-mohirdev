@@ -1,10 +1,12 @@
 import logging
+import math
 import os
 import time
 from contextlib import asynccontextmanager
 from collections import defaultdict
 
 from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -230,7 +232,10 @@ async def validation_error_handler(request, exc: RequestValidationError):
     route = getattr(request.scope.get("route"), "path", "?")
     errors = [(e.get("loc"), e.get("type")) for e in exc.errors()]
     logging.error("422 on %s %s — %s", request.method, route, errors)
-    return JSONResponse(status_code=422, content={"detail": exc.errors()})
+    # jsonable_encoder: в ctx бывают ValueError своих проверок и Decimal пределов — без него ответ падает в 500;
+    # NaN и бесконечность из тела JSON не пишет — во введённом значении они строкой
+    detail = jsonable_encoder(exc.errors(), custom_encoder={float: lambda v: v if math.isfinite(v) else str(v)})
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 _allowed_origins = (

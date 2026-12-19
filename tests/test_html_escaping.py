@@ -1,14 +1,19 @@
 """Текст пользователя в сообщениях с разметкой HTML экранирован и показывается как набран."""
 import io
+from decimal import Decimal
 from html import escape
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import StorageKey
+from aiogram.fsm.storage.memory import MemoryStorage
 
 from api.routers import reports
 from bot.handlers import debts
 from core.ai.parser import format_confirmation_text
+from core.services.debts import Person
 from fakes import fake_session, run_budget_alerts, run_voice
 
 USER_TEXT = "<Тест & Ко>"
@@ -32,14 +37,17 @@ def test_confirmation_card_shows_user_text_as_typed(parsed):
 @pytest.mark.parametrize("action", ["view", "income", "expense"])
 async def test_person_card_shows_name_as_typed(monkeypatch, action):
     """Защищает: карточка человека в долгах показывает имя (и валюту долга) как набраны."""
-    persons = [{"person_name": USER_TEXT, "they_owe": {USER_TEXT: 100.0}, "i_owe": {}, "active_count": 1}]
-    repo = SimpleNamespace(get_persons_summary=AsyncMock(return_value=persons))
+    person = Person(USER_TEXT, {("they_owe", USER_TEXT): Decimal(100)}, {}, ())
     monkeypatch.setattr(debts, "async_session_maker", fake_session)
-    monkeypatch.setattr(debts, "DebtRepository", lambda session: repo)
+    monkeypatch.setattr(debts, "_lang", AsyncMock(return_value=debts._T["ru"]))
+    monkeypatch.setattr(debts, "list_people", AsyncMock(return_value=[person]))
+    monkeypatch.setattr(debts, "person_history", AsyncMock(return_value=[]))
+    state = FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=1, user_id=1))
+    await state.update_data(people=[USER_TEXT])  # список показан по /debts
     callback = MagicMock(data=f"person:{action}:0")
     callback.message.edit_text = AsyncMock()
     callback.answer = AsyncMock()
-    await debts.handle_person_callback(callback, AsyncMock())
+    await debts.handle_person_callback(callback, state)
     text = callback.message.edit_text.await_args.args[0]
     assert SHOWN in text
     assert USER_TEXT not in text

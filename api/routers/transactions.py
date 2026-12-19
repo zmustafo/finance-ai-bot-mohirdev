@@ -1,14 +1,19 @@
 from datetime import datetime
 from datetime import date as DateType
+from decimal import Decimal
 from typing import Optional
 
 from core.utils.tz import now_tashkent, today_tashkent
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.deps import get_db, get_owner_id
+from api.deps import call_debt_service, get_db, get_owner_id
+from core.services import debts as debt_service
+from db.models import DebtLink
+from db.models.transaction import Transaction as TxModel
 from db.repositories.transaction_repo import TransactionRepository
 
 router = APIRouter()
@@ -101,7 +106,7 @@ async def create_transaction(
 
 class TransactionUpdate(BaseModel):
     type: Optional[str] = None
-    amount: Optional[float] = Field(None, gt=0, le=_MAX_AMOUNT)
+    amount: Optional[Decimal] = Field(None, gt=0, le=_MAX_AMOUNT, decimal_places=2)  # без float: копейки целы
     currency: Optional[str] = None
     category: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = Field(None, max_length=500)
@@ -129,12 +134,19 @@ async def update_transaction(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
-    repo = TransactionRepository(db)
-    # exclude_unset=True: обновляем только явно переданные поля (включая description=null для очистки)
-    update_data = body.model_dump(exclude_unset=True)
-    if "date" in update_data:
-        update_data["date"] = datetime.combine(update_data["date"], datetime.min.time())
-    tx = await repo.update(tx_id, user_id, **update_data)
+    """Правка операции. Связанную с долгом правит сервис долгов: долги пересчитываются (F19), его отказ — 409
+    с его текстом; без связей — прежний путь. Чужая, несуществующая или снятая — 404."""
+    # exclude_unset=True: только явно переданные поля (description=null очищает); null у type, amount, currency
+    # и date — «не менять»: в базе эти поля не пустые, а сервис счёл бы null сменой
+    changes = {field: value for field, value in body.model_dump(exclude_unset=True).items()
+               if value is not None or field in ("category", "description")}
+    if "date" in changes:
+        changes["date"] = datetime.combine(changes["date"], datetime.min.time())
+    try:
+        tx = await call_debt_service(debt_service.edit_operation, db, user_id=user_id, transaction_id=tx_id,
+                                     **changes)
+    except debt_service.NotLinkedError:
+        tx = await TransactionRepository(db).update(tx_id, user_id, **changes)
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
     return {
@@ -167,6 +179,13 @@ async def delete_transaction(
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_owner_id),
 ):
+    linked = select(DebtLink.id).join(TxModel, TxModel.id == DebtLink.transaction_id).where(
+        DebtLink.transaction_id == tx_id, TxModel.user_id == user_id, TxModel.is_active.is_(True)).limit(1)
+    if await db.scalar(linked):
+        # действующая операция пользователя со связями — через сервис: долги пересчитываются (F19); остальное,
+        # и чужой или снятый номер, — как раньше {"deleted": false} (договор API, 4.4)
+        await call_debt_service(debt_service.delete_operation, db, user_id=user_id, transaction_id=tx_id)
+        return {"deleted": True}
     repo = TransactionRepository(db)
     deleted = await repo.delete(tx_id, user_id)
     return {"deleted": deleted}
