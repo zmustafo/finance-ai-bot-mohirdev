@@ -311,7 +311,8 @@ export default function App() {
                   />
                 )}
                 <div style={{ transform: active ? 'scale(1.1)' : 'scale(1)', transition: 'transform 0.2s' }}>
-                  {Icons[id](active, theme)}
+                  {/* «Авто» — тема Telegram или системы, как у data-theme: иначе на светлом меню значки белые */}
+                  {Icons[id](active, resolveTheme(theme))}
                 </div>
                 <span style={{
                   fontSize: 10, fontWeight: active ? 600 : 400,
