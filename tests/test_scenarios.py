@@ -206,7 +206,6 @@ async def test_c3_partial_return_by_text(api, bot_db, monkeypatch):
         {"бот, /debts": expected, "вкладка": expected, "главная": expected, "доход месяца": income_before}
 
 
-@pytest.mark.xfail(strict=True, reason="С4: долг из бота на вкладке «Долги» без суммы")
 async def test_c4_voice_debt_visible_in_mini_app(api, bot_db, monkeypatch):
     """С4: голосовое «Дал Жасуру 300 000 на неделю» и «✅ Записать» — тот же долг и итог на вкладке «Долги»
     (в Mini App ещё 2 шага: «📱 Открыть приложение» и вкладка)."""

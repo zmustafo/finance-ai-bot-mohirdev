@@ -1,5 +1,8 @@
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, WebAppInfo
 
+# Тексты кнопок меню: не разбираются как операция и не попадают в шаги долгов
+MENU_TEXTS = {"📊 Отчёт", "📋 История", "🤝 Долги", "🏦 Кредиты", "❓ Помощь"}
+
 
 def main_menu_keyboard(webapp_url: str = "") -> ReplyKeyboardMarkup:
     row = (

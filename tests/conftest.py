@@ -148,6 +148,12 @@ def own_db_url(name: str) -> URL:
     """Адрес своей тестовой базы; отказ для любого имени не finance_test_…: их можно менять и удалять."""
     if not OWN_DB_NAME.fullmatch(name):
         raise RuntimeError(f"тесты меняют только свои базы finance_test_*, а не {name!r}")
+    # Параллельные прогоны: у каждой копии репо свой суффикс имён баз, иначе два pytest делят одни базы.
+    suffix = os.environ.get("FINANCE_TEST_DB_SUFFIX", "")
+    if suffix and not name.endswith(suffix):
+        if not re.fullmatch(r"_[a-z0-9]+", suffix):
+            raise RuntimeError(f"FINANCE_TEST_DB_SUFFIX — знак подчёркивания и строчные буквы или цифры, а не {suffix!r}")
+        name += suffix
     return server_url().set(database=name)
 
 

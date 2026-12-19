@@ -14,15 +14,13 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from bot.handlers.debts import save_debt_from_parsed
 from bot.keyboards.confirm import confirm_keyboard
+from bot.keyboards.main_menu import MENU_TEXTS
 from bot.states.transaction import TransactionConfirm
 from core.ai.parser import format_confirmation_text, parse_text
 from db.base import async_session_maker
 from db.repositories.transaction_repo import TransactionRepository
 
 router = Router()
-
-# Тексты кнопок меню, которые не нужно парсить как транзакции
-MENU_TEXTS = {"📊 Отчёт", "📋 История", "🤝 Долги", "🏦 Кредиты", "❓ Помощь"}
 
 
 @router.message(F.text & ~F.text.in_(MENU_TEXTS))
