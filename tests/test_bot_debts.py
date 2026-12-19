@@ -587,3 +587,24 @@ async def test_uz_cancel_and_stale_from_dictionary(bot_db, scenario_sessions):
 
     assert said(cancel) == uz["cancelled"]
     assert said(stale) == uz["stale"]
+
+
+@pytest.mark.parametrize("side, other, codes, line", [
+    ("income", "they_owe", ["USD"],
+     "\nℹ️ Сардор menga USD valyutasida qarzdor — bu qarzga tegilmadi: valyutalar qo'shilmaydi"),
+    ("income", "they_owe", ["USD", "RUB"],
+     "\nℹ️ Сардор menga RUB, USD valyutasida qarzdor — bu qarzga tegilmadi: valyutalar qo'shilmaydi"),
+    ("expense", "i_owe", ["USD"],
+     "\nℹ️ Men Сардор oldida USD valyutasida qarzdorman — bu qarzga tegilmadi: valyutalar qo'shilmaydi"),
+    ("expense", "i_owe", ["USD", "RUB"],
+     "\nℹ️ Men Сардор oldida RUB, USD valyutasida qarzdorman — bu qarzga tegilmadi: valyutalar qo'shilmaydi"),
+], ids=["income-one", "income-two", "expense-one", "expense-two"])
+async def test_uz_untouched_debt_line(bot_db, scenario_sessions, side, other, codes, line):
+    # строки № 28 и 29 листа узбекских строк: «valyutasida» вместо отдельного «da» после кода валюты (выбор 19.12)
+    await uz_user(scenario_sessions)
+    for code in codes:
+        await give(scenario_sessions, other, "100", code)
+
+    _, _, callback = await act(side, "50000", "UZS")
+
+    assert said(callback).endswith(line)
