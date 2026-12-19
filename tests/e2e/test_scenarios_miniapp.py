@@ -4,6 +4,7 @@
 1 700 000 UZS и 100 USD, «Я должен» 50 USD и 2 000 RUB. Шаги и ошибки каждого сценария пишутся в файл результата
 для scripts/metric.py (record) до проверок теста. В конце сценария — снимок (E2E_SHOTS_DIR или папка теста)."""
 import re
+from decimal import Decimal
 
 import pytest
 
@@ -198,7 +199,7 @@ def test_c5_tab_totals_equal_home_block(mini_app, tmp_path):
     by_currency = mini_app.get("/api/dashboard/")["debts"]["by_currency"]
     expected = {(sign, cur, amount) for sign, side in (("+", "they_owe"), ("−", "i_owe"))
                 for cur, amount in by_currency[side].items()}
-    shown = {(line[0], line[-3:], float(line[1:-4].replace(" ", "").replace(",", "."))) for line in tab}
+    shown = {(line[0], line[-3:], Decimal(line[1:-4].replace(" ", "").replace(",", "."))) for line in tab}
     run.check(shown == expected and len(tab) == len(expected), "неверный итог", "итоги вкладки равны итогам базы")
 
     shot(page, tmp_path, "c5-totals")

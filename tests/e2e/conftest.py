@@ -29,6 +29,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from string import Template
 from urllib.parse import parse_qs, quote
@@ -146,7 +147,7 @@ async def _links(db_url: str, person_name: str) -> list[tuple]:
             rows = await conn.execute(text(
                 "SELECT l.debt_id, l.transaction_id, l.role, l.amount FROM debt_links l JOIN debts d ON d.id = l.debt_id"
                 " WHERE d.person_name = :name ORDER BY l.id"), {"name": person_name})
-            return [(debt_id, tx_id, role, float(amount)) for debt_id, tx_id, role, amount in rows]
+            return [tuple(row) for row in rows]  # сумма — Decimal, как NUMERIC в базе
     finally:
         await engine.dispose()
 
@@ -216,16 +217,16 @@ class MiniApp:
             assert status == 200, f"язык профиля не записан: {status} {body}"
 
     def api(self, method: str, path: str, body: dict | None = None) -> tuple[int, object]:
-        """Запрос к API теста от имени пользователя Mini App: (код, тело JSON)."""
+        """Запрос к API теста от имени пользователя Mini App: (код, тело JSON; дробные числа — Decimal)."""
         request = urllib.request.Request(
             self.url.rstrip("/") + quote(path, safe="/?=&"), method=method,
             data=None if body is None else json.dumps(body).encode(),
             headers={"X-Telegram-Init-Data": self.init_data, "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
-                return response.status, json.loads(response.read())
+                return response.status, json.loads(response.read(), parse_float=Decimal)
         except urllib.error.HTTPError as error:
-            return error.code, json.loads(error.read())
+            return error.code, json.loads(error.read(), parse_float=Decimal)
 
     def links(self, person_name: str) -> list[tuple]:
         """Связи долгов человека с операциями прямо из базы теста (API их не отдаёт): (долг, операция, роль, сумма)."""
