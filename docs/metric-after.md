@@ -10,7 +10,7 @@
 
 ## Команда
 
-Из корня репозитория, в PowerShell (нужны сборка `mini_app/dist`, PostgreSQL для тестов и Edge — как для `python -m pytest`, раздел «Тесты» в README):
+Из корня репозитория (нужны сборка `mini_app/dist`, PostgreSQL для тестов и Edge — как для `python -m pytest`, раздел «Тесты» в README). Прогон 19.12 запускался в Git Bash: `FINANCE_TEST_DB_SUFFIX=_p35 PYTHONUTF8=1 .venv/Scripts/python scripts/metric.py` — суффикс отделяет базы этого прогона, `README.md`, «Тесты». В PowerShell — эта строка, она там не запускалась:
 
 ```powershell
 .venv\Scripts\python scripts\metric.py
