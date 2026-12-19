@@ -131,13 +131,16 @@ export default function Dashboard() {
   useEffect(() => {
     const el = modulesRef.current
     if (!el) return
+    // система просит уменьшить движение — лента сама не едет, листать рукой можно; matches живой: смену настройки
+    // лента видит без перезагрузки
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let paused = false
     let raf: number
     let lastTime = 0
     let acc = 0
 
     const tick = (time: number) => {
-      if (!paused && lastTime) {
+      if (!paused && !reduceMotion.matches && lastTime) {
         acc += (time - lastTime) * 0.025 // 25px/sec
         const steps = Math.floor(acc)
         if (steps > 0) {
@@ -431,7 +434,7 @@ export default function Dashboard() {
         </motion.div>
 
         {/* ── Модули (горизонтальный скролл) ── */}
-        <div ref={modulesRef} style={{ overflowX: 'auto', scrollbarWidth: 'none', padding: '0 16px 2px', marginBottom: 12 } as React.CSSProperties}>
+        <div ref={modulesRef} data-modules style={{ overflowX: 'auto', scrollbarWidth: 'none', padding: '0 16px 2px', marginBottom: 12 } as React.CSSProperties}>
           <div style={{ display: 'flex', gap: 10, width: 'max-content' }}>
             <button onClick={() => setShowGoals(true)} style={{
               width: 140, padding: '14px', borderRadius: 18, cursor: 'pointer', textAlign: 'left',

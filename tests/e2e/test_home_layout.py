@@ -1,6 +1,6 @@
 """Главная Mini App на экране 390 px (этап 4, замечания к снимку docs/readme/01-dashboard.png выпуска 0.13.0):
 легенда «Топ расходов» не уходит за край, последний блок при прокрутке до конца не под кнопкой «＋», заголовки
-идут по уровням. Данные — демо-засев scripts/seed_demo.py; анимации выключены (prefers-reduced-motion) — блоки
+идут по уровням; лента модулей при «уменьшить движение» сама не едет. Данные — демо-засев scripts/seed_demo.py; анимации выключены (prefers-reduced-motion) — блоки
 стоят на своих местах. Снимок — до проверок (E2E_SHOTS_DIR или папка теста)."""
 import pytest
 
@@ -70,3 +70,15 @@ def test_home_headings_go_by_level(mini_app):
     assert levels[:1] == [1] and levels.count(1) == 1, levels
     assert all(b - a <= 1 for a, b in zip(levels, levels[1:])), levels
     expect(page.get_by_role("heading", level=1)).to_have_text("Главная")
+
+
+def test_modules_strip_does_not_move_with_reduced_motion(mini_app):
+    """Система просит уменьшить движение (prefers-reduced-motion: reduce): лента модулей главной сама не едет —
+    за полторы секунды её положение то же; листать её рукой есть куда."""
+    page = _home(mini_app)
+    strip = page.locator("[data-modules]")
+    before, room = strip.evaluate("el => [el.scrollLeft, el.scrollWidth - el.clientWidth]")
+    page.wait_for_timeout(1500)
+
+    assert room > 0, "ленту некуда листать: проверка ничего бы не показала"
+    assert strip.evaluate("el => el.scrollLeft") == before
