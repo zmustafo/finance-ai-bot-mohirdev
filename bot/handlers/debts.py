@@ -141,6 +141,14 @@ async def save_debt_from_parsed(callback: CallbackQuery, parsed: dict):
     await callback.answer()
 
 
+async def open_debt_names(user_id: int) -> list[str]:
+    """Имена людей пользователя с открытым долгом — остаток больше нуля хотя бы в одной паре «направление, валюта»;
+    то же чтение, что у /debts. Для ИИ-разбора возврата долга: модель видит только имена, без сумм и сроков."""
+    async with async_session_maker() as session:
+        people = await list_people(session, user_id=user_id)
+    return [person.name for person in people if any(left > 0 for left in person.totals.values())]
+
+
 async def _lang(session, user_id: int) -> dict:
     """Тексты на языке пользователя; нет записи users или язык неизвестен — русский."""
     user = await UserRepository(session).get_by_telegram_id(user_id)

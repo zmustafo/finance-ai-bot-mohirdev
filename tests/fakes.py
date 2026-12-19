@@ -30,6 +30,7 @@ async def run_voice(monkeypatch, recognized: str, parsed: dict) -> MagicMock:
     monkeypatch.setattr(settings, "yandex_stt_api_key", "test-key")
     monkeypatch.setattr(voice, "_stt", AsyncMock(return_value=recognized))
     monkeypatch.setattr(voice, "parse_text", AsyncMock(return_value=parsed))
+    monkeypatch.setattr(voice, "open_debt_names", AsyncMock(return_value=[]))  # имена долгов — без базы
     message = voice_message()
     await voice.handle_voice_message(message, AsyncMock())
     return message

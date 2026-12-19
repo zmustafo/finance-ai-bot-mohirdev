@@ -11,6 +11,7 @@ from aiogram import F, Router
 from aiogram.types import Message
 from aiogram.fsm.context import FSMContext
 
+from bot.handlers.debts import open_debt_names
 from bot.keyboards.confirm import confirm_keyboard
 from bot.states.transaction import TransactionConfirm
 from core.ai.parser import format_confirmation_text, parse_text
@@ -80,10 +81,10 @@ async def handle_voice_message(message: Message, state: FSMContext):
         else:
             combined = uz or ru
 
-        parsed = await parse_text(combined)
+        parsed = await parse_text(combined, names=await open_debt_names(message.from_user.id))
         op_type = parsed.get("type", "unknown")
 
-        if op_type == "unknown":
+        if op_type in ("unknown", "debt_return"):  # debt_return: карточки и записи возврата пока нет (шаг C5)
             await message.answer(
                 f"🤔 Не смог определить операцию:\n«{escape(display)}»\n\n"
                 "Попробуй иначе:\n"

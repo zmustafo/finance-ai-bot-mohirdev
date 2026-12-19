@@ -12,7 +12,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from bot.handlers.debts import save_debt_from_parsed
+from bot.handlers.debts import open_debt_names, save_debt_from_parsed
 from bot.keyboards.confirm import confirm_keyboard
 from bot.keyboards.main_menu import MENU_TEXTS
 from bot.states.transaction import TransactionConfirm
@@ -28,10 +28,10 @@ async def handle_text_message(message: Message, state: FSMContext):
     """Ловит любой текст (не команду и не кнопку меню) и пытается распознать операцию."""
     await message.chat.do("typing")
 
-    parsed = await parse_text(message.text)
+    parsed = await parse_text(message.text, names=await open_debt_names(message.from_user.id))
     op_type = parsed.get("type", "unknown")
 
-    if op_type == "unknown":
+    if op_type in ("unknown", "debt_return"):  # debt_return: карточки и записи возврата пока нет (шаг C5)
         await message.answer(
             f"🤔 Не смог распознать операцию.\n"
             f"<i>{escape(str(parsed.get('message', '')))}</i>\n\n"
