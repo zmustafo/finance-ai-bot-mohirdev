@@ -238,8 +238,9 @@ def _validate_debt_return(data: dict[str, Any], names) -> dict[str, Any]:
     matches = [name for name in names if _name_key(_prompt_name(name)) == key]
     if len(matches) != 1:
         return dict(_REFUSED)
-    # сумма — строкой: данные состояния разговора остаются JSON
-    parsed = {"type": "debt_return", "person_name": matches[0], "amount": str(value), "direction": data["direction"]}
+    # сумма — строкой без «.0» и экспоненты (50000.0, 1e3 от модели): данные состояния разговора остаются JSON
+    amount_text = format(value.normalize(), "f")
+    parsed = {"type": "debt_return", "person_name": matches[0], "amount": amount_text, "direction": data["direction"]}
     currency = data.get("currency")
     return {**parsed, "currency": currency} if currency in CURRENCIES else {**parsed, "currency_refused": True}
 

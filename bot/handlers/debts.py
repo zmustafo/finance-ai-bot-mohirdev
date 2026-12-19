@@ -64,7 +64,7 @@ _T = {
         "ret_they_owe": "📥 Мне вернули — {name}: <b>{shown}</b>",
         "ret_i_owe": "📤 Я вернул — {name}: <b>{shown}</b>",
         "ret_left": "📌 Остаток: {before} → {after}",
-        "ret_cannot": "❌ Возврат не записать: {reason}",
+        "ret_cannot": "❌ Возврат нельзя записать: {reason}",
         "ret_failed": "❌ Возврат не записан: {reason}",
         "ret_none_they_owe": "{name} не должен мне в {currency}.",
         "ret_none_i_owe": "я не должен {name} в {currency}.",

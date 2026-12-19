@@ -11,11 +11,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
+from aiogram.dispatcher.event.bases import UNHANDLED
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from bot.handlers import debts as bot_debts
 from bot.handlers import transactions as bot_transactions
 from bot.handlers import voice as bot_voice
+from bot.states.transaction import TransactionConfirm
 from config.settings import settings
 from conftest import SCENARIO_USER
 from core.ai import parser
@@ -346,3 +348,59 @@ async def test_handlers_pass_only_own_open_debt_names(bot_db, scenario_sessions,
     await send(monkeypatch, voice)
 
     assert parse.call_args.kwargs["names"] == ["Азиз", "Дилшод"]
+
+
+# --- C7: сумма без «.0» и экспоненты, отказ по-русски, не текст при правке --------------------------------------
+
+@pytest.mark.parametrize("raw, amount, shown", [("50000.0", "50000", "50,000 UZS"), ("1e3", "1000", "1,000 UZS")])
+async def test_float_amount_has_no_dot_zero_or_exponent(bot_db, scenario_sessions, monkeypatch, raw, amount, shown):
+    """Модель вернула сумму числом с точкой или экспонентой: в разборе, в состоянии диалога, в карточке и в ответе
+    после записи — целая строка, без «.0» и «e»."""
+    await give(scenario_sessions, "Азиз")
+    answer = ('{"type": "debt_return", "person_name": "Азиз", "amount": %s, "currency": "UZS", '
+              '"direction": "they_owe"}' % raw)
+    monkeypatch.setattr(parser.client.messages, "create",
+                        AsyncMock(return_value=SimpleNamespace(content=[SimpleNamespace(text=answer)])))
+
+    message, state = await send(monkeypatch, voice=False)
+    saved_in_state = (await state.get_data())["parsed"]["amount"]
+    text, _ = card(message)
+    callback = press(message, SAVE)
+    await bot_transactions.handle_confirm(callback, state)
+    answer_text = callback.message.edit_text.call_args.args[0]
+
+    assert saved_in_state == amount
+    assert shown in text and shown in answer_text
+    assert await left(scenario_sessions) == {("they_owe", "UZS"): Decimal("200000") - Decimal(amount)}
+
+
+async def test_ru_refusal_card_says_cannot_record(bot_db, scenario_sessions, monkeypatch):
+    await give(scenario_sessions, "Азиз")
+    model_answer(monkeypatch, debt_return(amount=300000))  # больше остатка — карточка отказа с причиной
+
+    message, _ = await send(monkeypatch, voice=False)
+
+    assert card(message)[0].startswith("❌ Возврат нельзя записать: ")
+
+
+@pytest.mark.parametrize("kind", ["sticker", "photo"])
+async def test_not_text_while_editing_keeps_state(bot_db, monkeypatch, kind):
+    """После «✏️ Изменить» пришёл стикер или фото: обработчик правки его не берёт и не падает, состояние правки
+    и разбор остаются — следующий текст разберётся как правка."""
+    parse = AsyncMock()
+    monkeypatch.setattr(bot_transactions, "parse_text", parse)
+    state = FSMContext(storage=MemoryStorage(),
+                       key=StorageKey(bot_id=1, chat_id=SCENARIO_USER, user_id=SCENARIO_USER))
+    await state.set_state(TransactionConfirm.editing_field)
+    await state.update_data(parsed=debt_return())
+    message = text_message()
+    message.text = None
+    setattr(message, kind, [MagicMock()])
+
+    result = await bot_transactions.router.message.trigger(message, state=state, raw_state=await state.get_state(),
+                                                           bot=MagicMock())
+
+    assert result is UNHANDLED
+    parse.assert_not_awaited()
+    assert await state.get_state() == TransactionConfirm.editing_field.state
+    assert (await state.get_data())["parsed"] == debt_return()

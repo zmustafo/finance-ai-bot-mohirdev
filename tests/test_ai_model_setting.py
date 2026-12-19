@@ -5,14 +5,17 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 
 from api.routers import ai_chat
-from config.settings import settings
+from config.settings import Settings, settings
+from conftest import SCENARIO_USER
 from core.ai import analytics, parser, pulse, vision
 
 pytestmark = pytest.mark.anyio
 
 FAKE_MODEL = "test-model-c6"  # вымышленное имя: в коде его нет, значит вызов взял его из настройки
+PULSE_USER = SCENARIO_USER + 3  # отдельный вымышленный пользователь: данных сценариев у него нет
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -44,7 +47,7 @@ async def test_pulse_reads_model_setting(monkeypatch, scenario_sessions):
     create = fake_create(monkeypatch, pulse.client, "Пульс")
     monkeypatch.setattr(pulse, "should_send_pulse", AsyncMock(return_value=True))
     async with scenario_sessions() as session:
-        assert await pulse.generate_pulse(700000203, session, lang="ru") == "Пульс"
+        assert await pulse.generate_pulse(PULSE_USER, session, lang="ru") == "Пульс"
     assert model_of(create) == FAKE_MODEL
 
 
@@ -66,3 +69,12 @@ def test_model_name_only_in_settings():
     hits = [path.relative_to(ROOT).as_posix() for path in files if "claude-haiku" in path.read_text(encoding="utf-8")]
     assert hits == []
     assert "claude-haiku" in (ROOT / "config" / "settings.py").read_text(encoding="utf-8")
+
+
+def test_empty_model_name_stops_start(monkeypatch):
+    """Пустое AI_MODEL= в окружении или пустое имя в коде — ошибка проверки настроек, а не вызов модели без имени."""
+    with pytest.raises(ValidationError, match="ai_model"):
+        Settings(ai_model="")
+    monkeypatch.setenv("AI_MODEL", "")
+    with pytest.raises(ValidationError, match="ai_model"):
+        Settings()

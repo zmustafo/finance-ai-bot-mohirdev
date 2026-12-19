@@ -123,7 +123,7 @@ async def handle_confirm(callback: CallbackQuery, state: FSMContext):
         await state.set_state(TransactionConfirm.editing_field)
 
 
-@router.message(TransactionConfirm.editing_field)
+@router.message(TransactionConfirm.editing_field, F.text)  # стикер или фото не сбрасывают правку
 async def handle_edit(message: Message, state: FSMContext):
     """Пользователь переписал операцию — парсим заново."""
     await state.clear()
