@@ -51,7 +51,12 @@ export interface DashboardData {
     expense: Record<string, number>
   }
   top_categories: Array<{ category: string; currency: string; total: number }>
-  debts: { they_owe_me: number; i_owe: number }
+  debts: {
+    they_owe_me: number
+    i_owe: number
+    // итоги по валютам из сервиса (договор API, 3.2); старый сервер поля не отдаёт
+    by_currency?: { they_owe: Record<string, number>; i_owe: Record<string, number> }
+  }
   credits: { total_remaining: number; count: number }
 }
 
@@ -64,6 +69,8 @@ export interface PersonSummary {
   person_name: string
   they_owe: Record<string, number>
   i_owe: Record<string, number>
+  // ближайший срок открытых долгов пары направление–валюта (договор API, 3.1); null — без срока
+  due?: { they_owe: Record<string, string | null>; i_owe: Record<string, string | null> }
   total_count: number
   active_count: number
 }
@@ -81,6 +88,10 @@ export interface PersonTx {
 
 export interface PersonDetailData {
   person_name: string
+  // остатки и сроки по парам направление–валюта, как у человека в списке (договор API, 3.3); старый сервер их не отдаёт
+  they_owe?: PersonSummary['they_owe']
+  i_owe?: PersonSummary['i_owe']
+  due?: PersonSummary['due']
   debts: Debt[]
   transactions: PersonTx[]
 }
