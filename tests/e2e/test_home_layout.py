@@ -1,8 +1,9 @@
 """Главная Mini App на экране 390 px (этап 4, замечания к снимку docs/readme/01-dashboard.png выпуска 0.13.0):
 легенда «Топ расходов» не уходит за край, последний блок при прокрутке до конца не под кнопкой «＋», заголовки
-идут по уровням; лента модулей при «уменьшить движение» сама не едет; в теме «Авто» при светлой теме Telegram
-значки неактивных вкладок не белые. Данные — демо-засев scripts/seed_demo.py; анимации выключены
-(prefers-reduced-motion) — блоки стоят на своих местах. Снимок — до проверок (E2E_SHOTS_DIR или папка теста)."""
+идут по уровням; при «уменьшить движение» лента модулей сама не едет, а волна карточки баланса стоит; в теме
+«Авто» при светлой теме Telegram значки неактивных вкладок не белые. Данные — демо-засев scripts/seed_demo.py;
+анимации выключены (prefers-reduced-motion) — блоки стоят на своих местах. Снимок — до проверок (E2E_SHOTS_DIR
+или папка теста)."""
 import pytest
 
 from e2e.conftest import shot
@@ -94,3 +95,18 @@ def test_inactive_tab_icons_not_white_in_auto_light_theme(mini_app):
         "els => els.flatMap(el => [el.getAttribute('fill'), el.getAttribute('stroke')]).filter(c => c && c !== 'none')")
 
     assert colors and not [c for c in colors if c.replace(" ", "").startswith("rgba(255,255,255")], colors
+
+
+def test_balance_wave_stands_still_with_reduced_motion(mini_app):
+    """Система просит уменьшить движение: волна внизу карточки баланса стоит — четыре кадра через 0,5 с одинаковы.
+    Волна — SVG-анимация <animate> (период 3 с): её не останавливают ни CSS, ни animations="disabled" у снимка
+    Playwright. Кадров четыре, а не два: два кадра движущейся волны совпадают, если легли симметрично её середине."""
+    page = _home(mini_app)
+    wave = page.locator("[data-wave]")
+    frames = []
+    for _ in range(4):
+        frames.append(wave.screenshot(animations="disabled"))
+        page.wait_for_timeout(500)
+    distinct = len(set(frames))
+
+    assert distinct == 1, f"разных кадров: {distinct} из 4"

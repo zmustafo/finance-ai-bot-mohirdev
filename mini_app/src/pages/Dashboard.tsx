@@ -376,14 +376,15 @@ export default function Dashboard() {
             <div style={{ position: 'absolute', top: -40, right: -40, width: 180, height: 180, borderRadius: '50%', background: 'radial-gradient(circle, rgba(91,110,254,0.25) 0%, transparent 70%)', pointerEvents: 'none' }} />
             <div style={{ position: 'absolute', bottom: -30, left: -20, width: 140, height: 140, borderRadius: '50%', background: 'radial-gradient(circle, rgba(0,212,170,0.15) 0%, transparent 70%)', pointerEvents: 'none' }} />
             {/* Живая волна */}
-            <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 40, pointerEvents: 'none', opacity: 0.18, overflow: 'hidden', borderRadius: '0 0 22px 22px' }}>
+            <div data-wave style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 40, pointerEvents: 'none', opacity: 0.18, overflow: 'hidden', borderRadius: '0 0 22px 22px' }}>
               <svg viewBox="0 0 400 40" preserveAspectRatio="none" style={{ width: '100%', height: '100%' }}>
-                <path fill={balance >= 0 ? '#00D4AA' : '#FF4757'}>
-                  <animate attributeName="d"
+                {/* «уменьшить движение» — волна стоит: без <animate>, у пути первый кадр */}
+                <path d="M0,20 C100,0 200,40 300,20 S400,0 400,20 L400,40 L0,40 Z" fill={balance >= 0 ? '#00D4AA' : '#FF4757'}>
+                  {!window.matchMedia('(prefers-reduced-motion: reduce)').matches && <animate attributeName="d"
                     dur="3s" repeatCount="indefinite"
                     values="M0,20 C100,0 200,40 300,20 S400,0 400,20 L400,40 L0,40 Z;
                             M0,20 C100,40 200,0 300,20 S400,40 400,20 L400,40 L0,40 Z;
-                            M0,20 C100,0 200,40 300,20 S400,0 400,20 L400,40 L0,40 Z"/>
+                            M0,20 C100,0 200,40 300,20 S400,0 400,20 L400,40 L0,40 Z"/>}
                 </path>
               </svg>
             </div>
