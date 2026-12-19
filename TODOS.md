@@ -71,3 +71,4 @@
 - [x] `db/repositories/debt_repo.py`: удалены методы без вызовов — `get_due_soon`, `mark_returned`, `get_persons_summary`, `delete` (0.12.0)
 - [x] `bot/middlewares/throttle.py` берёт общий список текстов меню из `bot/keyboards/main_menu.py` (0.12.0)
 - [x] вопросы 36 и 38 закрыты кодом, у вопроса 39 — причина, у 41 — где сделано (`docs/OPEN_QUESTIONS.md`) (0.12.0)
+- [x] этап 2: выпуск 0.12.0 — VERSION, CHANGELOG, README, `docs_check.py`, метка `v0.12.0` локально; ждёт просмотра владельца (0.12.0)
