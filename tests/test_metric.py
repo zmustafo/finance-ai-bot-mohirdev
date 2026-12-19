@@ -1,6 +1,9 @@
 """scripts/metric.py: таблица «сейчас / после» — строки по сценариям PRD (С1–С5, полный возврат, старые записи),
 ошибки «после» из счётчика сценариев (tests/scenario_steps.py) и итога тестов без счётчика, итог ошибок по пяти
 сценариям PRD, прочерк — с причиной под таблицей. Браузер и база не нужны."""
+import subprocess
+from types import SimpleNamespace
+
 from scenario_steps import Scenario
 from scripts import metric
 
@@ -21,6 +24,23 @@ def _runs(tmp_path, *spoil: str):
 
 PASSED = {metric.C2_TEST: "PASSED", metric.C3_TEST: "PASSED", metric.C4_TEST: "PASSED",
           metric.OLD_TESTS + "::test_apply": "PASSED"}
+GREEN = "\n".join(f"{kind} {test}" for test, kind in {**PASSED, metric.C3_TEST: "XFAIL"}.items())
+C5_TEST = metric.E2E + "::test_c5_tab_totals_equal_home_block"
+
+
+def _pytest(summary: str, returncode: int = 0, skipped: tuple[str, ...] = (), browser=None) -> SimpleNamespace:
+    """Подмена subprocess для main(): прогон как у pytest 9 — сводка -rA, пропуски свёрнуты в «SKIPPED [n] файл:строка»,
+    если в команде нет --no-fold-skipped; браузерные сценарии пишут запись в файл из E2E_METRIC_FILE."""
+    def run(args, env, **_):
+        for name in metric.BROWSER if browser is None else browser:
+            metric.record(Scenario.mini_app(name, lambda: None, lambda: None), env["E2E_METRIC_FILE"])
+        lines = [summary]
+        if skipped and "--no-fold-skipped" in args:
+            lines += [f"SKIPPED {test} - Skipped: нет сборки Mini App" for test in skipped]
+        elif skipped:
+            lines.append(f"SKIPPED [{len(skipped)}] tests/e2e/conftest.py:277: нет сборки Mini App")
+        return subprocess.CompletedProcess(args, returncode, "\n".join(lines) + "\n", "")
+    return SimpleNamespace(run=run)
 
 
 def _row(rows, name):
@@ -32,7 +52,9 @@ def _after(rows, name):
 
 
 def test_one_spoiled_then_gives_exactly_one_error(tmp_path):
-    """Защищает счёт: порча одного «Тогда» в одном сценарии — ровно 1 ошибка «после» в его строке и в итоге."""
+    """Защищает счёт table(): порча одного «Тогда» в одном сценарии — ровно 1 ошибка «после» в его строке и в итоге.
+    Напечатать такую таблицу команда не даст: красный сценарий роняет свой тест — код 1 без таблицы
+    (test_command_refuses_without_green_run)."""
     (tmp_path / "clean").mkdir()
     clean = metric.table(_runs(tmp_path / "clean"), PASSED)
     spoiled = metric.table(_runs(tmp_path, C5), PASSED)
@@ -96,9 +118,46 @@ def test_test_without_result_is_not_counted_as_clean():
 
 
 def test_outcomes_read_pytest_summary():
-    """Защищает разбор сводки pytest -rA: пропуск виден, а не теряется."""
+    """Защищает разбор сводки pytest -rA --no-fold-skipped: пропуск виден по имени теста, а не теряется."""
     summary = ("PASSED tests/e2e/test_scenarios_miniapp.py::test_c5_tab_totals_equal_home_block\n"
-               "XFAIL tests/test_scenarios.py::test_c3_partial_return_by_text - С3: ...\n")
+               "XFAIL tests/test_scenarios.py::test_c3_partial_return_by_text - С3: ...\n"
+               "SKIPPED tests/e2e/test_smoke.py::test_smoke_mini_app_opens_with_debts_tab - Skipped: нет сборки\n")
     assert metric.outcomes(summary) == {
         "tests/e2e/test_scenarios_miniapp.py::test_c5_tab_totals_equal_home_block": "PASSED",
-        "tests/test_scenarios.py::test_c3_partial_return_by_text": "XFAIL"}
+        "tests/test_scenarios.py::test_c3_partial_return_by_text": "XFAIL",
+        "tests/e2e/test_smoke.py::test_smoke_mini_app_opens_with_debts_tab": "SKIPPED"}
+
+
+def test_command_prints_table_on_green_run(monkeypatch, capsys):
+    """Защищает main(): зелёный прогон — код 0 и таблица с итогом ошибок «5 из 5 → 1 из 5», как в docs/metric-after.md."""
+    monkeypatch.setattr(metric, "subprocess", _pytest(GREEN))
+
+    assert metric.main() == 0
+    assert "| Итого ошибок |  |  |  | 5 из 5 | 1 из 5 |  |" in capsys.readouterr().out
+
+
+def test_command_refuses_without_green_run(monkeypatch, capsys):
+    """Защищает main(): упавший тест, сценарий без записи в файле результата, тест строки без итога в сводке —
+    код 1, «Метрика не посчитана» и ни строки таблицы. Красный сценарий в таблицу не попадает, поэтому ошибка
+    «после» в напечатанной таблице бывает только у strict xfail."""
+    refusals = {
+        "тест упал": _pytest(f"{GREEN}\nFAILED {C5_TEST} - AssertionError", returncode=1),
+        "нет записи сценария": _pytest(GREEN, browser=()),
+        "нет итога теста": _pytest(GREEN.replace(f"PASSED {metric.OLD_TESTS}::test_apply", "")),
+    }
+    for case, fake in refusals.items():
+        monkeypatch.setattr(metric, "subprocess", fake)
+        assert metric.main() == 1, case
+        printed = capsys.readouterr()
+        assert printed.out == "" and "Метрика не посчитана" in printed.err, case
+
+
+def test_skipped_test_is_named_in_refusal(monkeypatch, capsys):
+    """Защищает отказ при пропуске: pytest 9 сворачивает пропуски в «SKIPPED [n] файл:строка», и имя теста терялось —
+    команда просит сводку без свёртки и называет пропущенный тест; код 1, таблицы нет."""
+    browser = [name for name in metric.BROWSER if name != "С5 итоги вкладки и главной"]
+    monkeypatch.setattr(metric, "subprocess", _pytest(GREEN, skipped=(C5_TEST,), browser=browser))
+
+    assert metric.main() == 1
+    printed = capsys.readouterr()
+    assert printed.out == "" and f"пропущены: ['{C5_TEST}']" in printed.err

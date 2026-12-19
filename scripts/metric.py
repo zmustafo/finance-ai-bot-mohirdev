@@ -101,7 +101,9 @@ def unreported(results: dict[str, str]) -> list[str]:
 def table(records: dict[str, dict], results: dict[str, str]) -> list[list[str]]:
     """Строки таблицы: сценарий, шаги сейчас / после / цель, ошибки сейчас / после, откуда. Ошибки «после» —
     число невыполненных проверок счётчика; у тестов без счётчика — 1 на тест с итогом XFAIL, FAILED или ERROR.
-    Итог — сколько сценариев PRD С1–С5 с ошибкой хотя бы в одной своей строке."""
+    Итог — сколько сценариев PRD С1–С5 с ошибкой хотя бы в одной своей строке. main() печатает таблицу только
+    у зелёного прогона: красный сценарий или упавший тест — код 1, поэтому ошибка «после» в напечатанной таблице
+    бывает только у strict xfail."""
     rows, now_bad, after_bad = [], set(), set()
     for name, row in ROWS.items():
         if row.source == E2E:
@@ -136,7 +138,9 @@ def render(rows: list[list[str]]) -> str:
 def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         result_file = Path(tmp) / "scenarios.jsonl"
-        done = subprocess.run([sys.executable, "-m", "pytest", E2E, *TESTS, "-q", "-rA", "-p", "no:cacheprovider"],
+        # --no-fold-skipped: pytest 9 сворачивает пропуски в «SKIPPED [n] файл:строка», и имя теста терялось бы
+        done = subprocess.run([sys.executable, "-m", "pytest", E2E, *TESTS, "-q", "-rA", "--no-fold-skipped",
+                               "-p", "no:cacheprovider"],
                               cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               env={**os.environ, "E2E_METRIC_FILE": str(result_file), "PYTHONUTF8": "1"})
         records = read_records(result_file)
