@@ -75,7 +75,8 @@ def test_person_load_failure_retry_and_back(mini_app):
 
 def test_person_quiet_reload_failure_keeps_card(mini_app):
     """Карточка открыта, затем GET карточки отвечает 500: «Я дал в долг» и сохранение — долг в базе, тихая
-    перезагрузка карточки не удалась, но история и остатки на экране остались, ошибки страницы нет."""
+    перезагрузка не удалась: прежняя карточка осталась, внизу «Ошибка соединения» (экран устарел, иначе человек
+    сохранит долг ещё раз); перехват снят — следующая тихая загрузка обновляет карточку и убирает сообщение."""
     mini_app.seed()
     mini_app.open_app()
     mini_app.open_debts_tab()
@@ -97,9 +98,18 @@ def test_person_quiet_reload_failure_keeps_card(mini_app):
 
     expect(page.get_by_role("button", name="Частичный возврат: остаток 200 000 UZS")).to_be_visible()
     expect(history).to_have_count(1)
-    expect(page.get_by_role("alert")).to_have_count(0)
+    expect(page.get_by_role("alert")).to_have_text("Ошибка соединения")
     expect(page.locator(".debts-person")).to_have_attribute("data-state", "ready")
     assert mini_app.get("/api/debts/persons/Азиз")["they_owe"] == {"UZS": 250_000}
+
+    page.unroute(PERSON_GET, _fail_person_get)
+    page.get_by_role("button", name="Я дал в долг", exact=True).click()
+    sheet = page.get_by_role("dialog", name="Новый долг")
+    sheet.get_by_label("Сумма").fill("10000")
+    sheet.get_by_role("button", name="✓ Сохранить").click()
+    expect(page.get_by_role("button", name="Частичный возврат: остаток 260 000 UZS")).to_be_visible()
+    expect(history).to_have_count(3)
+    expect(page.get_by_role("alert")).to_have_count(0)
 
 
 @pytest.mark.parametrize("mini_app", [{"lang": lang, "theme": theme} for lang in ("ru", "uz")

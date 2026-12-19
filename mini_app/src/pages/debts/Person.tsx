@@ -64,16 +64,16 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
   const [closing, setClosing] = useState(false)
   const [closeErr, setCloseErr] = useState<{ key: string; text: string; detail?: string } | null>(null)
   const [delMsg, setDelMsg] = useState<Msg | null>(null)  // итог удаления операции или человека — внизу карточки
+  const [reloadFailed, setReloadFailed] = useState(false)  // последняя загрузка не удалась
   const delMsgRef = useRef<HTMLDivElement>(null)
-  // сообщение внизу длинной истории ниже края экрана — показываем его
-  useEffect(() => { if (delMsg) delMsgRef.current?.scrollIntoView({ block: 'nearest' }) }, [delMsg])
   const ts = translations[lang].debtsSheet
   const tReports = translations[lang].reports
 
   const load = useCallback((silent = false) => {
     if (!silent) setLoading(true)
     // сбой: data не трогаем — первая загрузка покажет ошибку с «Повторить», тихая оставит прежнюю карточку
-    getPersonDetail(personName).then(setData).catch(() => {}).finally(() => setLoading(false))
+    getPersonDetail(personName).then(d => { setData(d); setReloadFailed(false) })
+      .catch(() => setReloadFailed(true)).finally(() => setLoading(false))
   }, [personName])
 
   // первая загрузка — с заглушками (loading с начала true), повторные по reloadKey — без них
@@ -81,6 +81,10 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
 
   const hasTx = (data?.transactions.length ?? 0) > 0
   const failed = !loading && !data
+  // карточка на экране устарела (например, долг уже сохранён) — говорим внизу, иначе его сохранят ещё раз
+  const stale = reloadFailed && !!data && delMsg?.text !== t.errConn
+  // сообщение внизу длинной истории ниже края экрана — показываем его
+  useEffect(() => { if (delMsg || stale) delMsgRef.current?.scrollIntoView({ block: 'nearest' }) }, [delMsg, stale])
   // пары направление–валюта с остатком > 0; старый сервер остатков не отдаёт — тогда карточек нет
   const hasRest = !!data?.they_owe && !!data?.i_owe
   const pairs = hasRest ? DIRS.flatMap(dir => {
@@ -241,10 +245,11 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
           </section>
         )
       )}
-      {delMsg && (
+      {(delMsg || stale) && (
         <div ref={delMsgRef} className="bal-err del-msg" role="alert">
-          <p className="err">{delMsg.text}</p>
-          {delMsg.detail && <p className="err">{delMsg.detail}</p>}
+          {stale && <p className="err">{t.errConn}</p>}
+          {delMsg && <p className="err">{delMsg.text}</p>}
+          {delMsg?.detail && <p className="err">{delMsg.detail}</p>}
         </div>
       )}
     </div>
