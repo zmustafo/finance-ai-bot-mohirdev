@@ -74,7 +74,8 @@ def uzbek_settings(route) -> None:
 
 def open_app(browser, url: str, theme: str, lang: str):
     """Mini App в новом временном профиле: тема — в localStorage до загрузки страницы, язык — ответом настроек."""
-    context = browser.new_context(viewport=SCREEN, device_scale_factor=2)
+    # графики Recharts при reduced motion рисуются сразу целиком: иначе кольцо «Топ расходов» снималось посреди анимации
+    context = browser.new_context(viewport=SCREEN, device_scale_factor=2, reduced_motion="reduce")
     context.add_init_script(f"localStorage.setItem('theme', '{theme}')")
     if lang == "uz":
         context.route("**/api/users/settings", uzbek_settings)
@@ -87,7 +88,8 @@ def open_app(browser, url: str, theme: str, lang: str):
 def take_shots(url: str) -> None:
     """Edge без окна, экран 390×844, масштаб 2; вкладки и кнопки — кликами, как у пользователя. Тёмная тема и
     русский, как у прежних снимков; список «Долгов» — ещё в светлой теме и на узбекском."""
-    from playwright.sync_api import expect, sync_playwright  # зависимость только для разработки
+    # зависимость только для разработки
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge")
@@ -95,12 +97,20 @@ def take_shots(url: str) -> None:
         page.get_by_role("button", name="Главная", exact=True).click()  # ждёт, пока уйдёт заставка
         debts_block = page.locator('[data-debts="i_owe"]')
         debts_block.wait_for()
+        # прогноз приходит отдельным запросом, а 1-го и 2-го числа месяца главная его не рисует (Dashboard.tsx)
+        try:
+            page.get_by_text("Прогноз на месяц", exact=True).wait_for(timeout=5000)
+        except PlaywrightTimeoutError:
+            print("Прогноза на главной нет: верх снимка 01 — край карточки «Долги»")
+        # вкладка въезжает снизу на 12 px за 0,25 с (motion, App.tsx): прокрутка посреди въезда сдвинула бы кадр,
+        # а scroll_into_view_if_needed ждёт, пока элемент перестанет двигаться
+        debts_block.scroll_into_view_if_needed()
         # карточка «Долги» — последняя на главной; верх кадра — край карточки «Прогноз на месяц», а не середина
         # текста, и под ней до нижнего меню помещается вся карточка долгов по валютам
         fits = debts_block.evaluate("""el => {
             const card = el.parentElement.parentElement;  // ячейка → сетка → карточка «Долги»
-            [...card.parentElement.children].find(c => c.textContent.includes('Прогноз на месяц'))
-                .scrollIntoView({block: 'start'});
+            const forecast = [...card.parentElement.children].find(c => c.textContent.includes('Прогноз на месяц'));
+            (forecast ?? card).scrollIntoView({block: 'start'});
             return card.getBoundingClientRect().bottom <= document.querySelector('nav').getBoundingClientRect().top;
         }""")
         if not fits:
@@ -110,6 +120,7 @@ def take_shots(url: str) -> None:
         page.get_by_role("button", name="Мониторинг", exact=True).click()
         coffee = page.get_by_text("Кофе", exact=True)
         coffee.wait_for()
+        coffee.scroll_into_view_if_needed()  # конец въезда вкладки, как у снимка 01
         coffee.evaluate("el => el.closest('[style*=\"cursor: pointer\"]').scrollIntoView({block: 'start'})")
         shoot(page, "02-transactions.png", coffee)
         page.get_by_role("button", name="Долги", exact=True).click()
