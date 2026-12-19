@@ -224,22 +224,24 @@ def _names_block(names: list[str]) -> str:
 
 
 def _validate_debt_return(data: dict[str, Any], names) -> dict[str, Any]:
-    """Возврат долга: сумма — Decimal больше нуля, до двух знаков, не больше _MAX_AMOUNT; валюта и направление —
-    из списков сервиса; имя — ровно одно совпадение со списком names, в ответ идёт имя из списка. Иначе отказ."""
+    """Возврат долга: сумма — Decimal больше нуля, до двух знаков, не больше _MAX_AMOUNT; направление — из списка
+    сервиса; имя — ровно одно совпадение со списком names, в ответ идёт имя из списка. Иначе отказ. Валюта не из
+    списка при верном остальном — debt_return без currency, с признаком currency_refused: код модели дальше не идёт."""
     amount, person = data.get("amount"), data.get("person_name")
     if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not isinstance(person, str):
         return dict(_REFUSED)
     value = Decimal(str(amount))
     if (not value.is_finite() or not 0 < value <= _MAX_AMOUNT or value.as_tuple().exponent < -2
-            or data.get("currency") not in CURRENCIES or data.get("direction") not in DIRECTIONS):
+            or data.get("direction") not in DIRECTIONS):
         return dict(_REFUSED)
     key = _name_key(_one_line(person))
     matches = [name for name in names if _name_key(_prompt_name(name)) == key]
     if len(matches) != 1:
         return dict(_REFUSED)
     # сумма — строкой: данные состояния разговора остаются JSON
-    return {"type": "debt_return", "person_name": matches[0], "amount": str(value),
-            "currency": data["currency"], "direction": data["direction"]}
+    parsed = {"type": "debt_return", "person_name": matches[0], "amount": str(value), "direction": data["direction"]}
+    currency = data.get("currency")
+    return {**parsed, "currency": currency} if currency in CURRENCIES else {**parsed, "currency_refused": True}
 
 
 def _validate_parsed(data: dict[str, Any], names=()) -> dict[str, Any]:

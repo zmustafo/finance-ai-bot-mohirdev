@@ -1,6 +1,6 @@
-"""C4: ИИ-разбор узнаёт возврат долга (тип debt_return). Модель видит только имена людей с открытыми долгами
-пользователя и коды валют; её ответ проверяется в Python. Карточки и записи возврата нет — это C5: бот отвечает,
-как на нераспознанное. Ответ модели подменён (parser.client.messages.create), база — тестовая (bot_db)."""
+"""C4 и C5: ИИ-разбор узнаёт возврат долга (тип debt_return), бот показывает карточку возврата и по «✅ Записать»
+пишет возврат сервисом долгов. Модель видит только имена людей с открытыми долгами пользователя и коды валют; её
+ответ проверяется в Python. Ответ модели подменён (parser.client.messages.create), база — тестовая (bot_db)."""
 import json
 import logging
 from datetime import datetime
@@ -20,6 +20,7 @@ from config.settings import settings
 from conftest import SCENARIO_USER
 from core.ai import parser
 from core.services import debts as service
+from db.models import User
 from fakes import voice_message
 from test_debt_service import assert_one_truth, fetch
 
@@ -104,7 +105,7 @@ async def test_debt_return_takes_name_from_list(monkeypatch, person, amount, cur
 
 
 @pytest.mark.parametrize("answer, names", [
-    (debt_return(currency="EUR"), ["Азиз"]),
+    (debt_return(person="Камола", currency="EUR"), ["Азиз"]),
     (debt_return(direction="other"), ["Азиз"]),
     (debt_return(amount=0), ["Азиз"]),
     (debt_return(amount=-5), ["Азиз"]),
@@ -117,7 +118,7 @@ async def test_debt_return_takes_name_from_list(monkeypatch, person, amount, cur
     (debt_return(person=None), ["Азиз"]),
     (debt_return(), ["Азиз", "АЗИЗ "]),
     (debt_return(), []),
-], ids=["EUR", "direction", "zero", "negative", "three-digits", "over-limit", "bool", "string", "nan",
+], ids=["EUR-not-in-list", "direction", "zero", "negative", "three-digits", "over-limit", "bool", "string", "nan",
         "not-in-list", "no-name", "two-matches", "no-names"])
 async def test_bad_debt_return_is_unknown(monkeypatch, answer, names):
     model_answer(monkeypatch, answer)
@@ -125,11 +126,25 @@ async def test_bad_debt_return_is_unknown(monkeypatch, answer, names):
     assert await parser.parse_text("Азиз вернул", names=names) == REFUSED
 
 
+@pytest.mark.parametrize("currency", ["EUR", "uzs", None, 840])
+async def test_currency_outside_list_is_refusal_by_currency(monkeypatch, currency):
+    """Имя, сумма и направление верны, валюта не из списка — debt_return с признаком отказа, без кода модели."""
+    model_answer(monkeypatch, debt_return(currency=currency))
+
+    parsed = await parser.parse_text("Азиз вернул", names=["Азиз"])
+
+    assert parsed == {"type": "debt_return", "person_name": "Азиз", "amount": "50000", "direction": "they_owe",
+                      "currency_refused": True}
+
+
 async def test_vision_validation_never_returns_debt_return():
     assert parser._validate_parsed(debt_return(person="Азиз")) == REFUSED
 
 
-# --- Обработчики: до C5 возврат — как нераспознанное, в базе ничего не меняется ------------------------------
+# --- Обработчики: карточка возврата и запись сервисом долгов ---------------------------------------------------
+
+SAVE = "✅ Записать"
+
 
 def text_message(user: int = SCENARIO_USER) -> MagicMock:
     message = MagicMock()
@@ -140,8 +155,8 @@ def text_message(user: int = SCENARIO_USER) -> MagicMock:
     return message
 
 
-async def send(monkeypatch, voice: bool, user: int = SCENARIO_USER) -> tuple[MagicMock, FSMContext]:
-    state = FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=user, user_id=user))
+async def send(monkeypatch, voice: bool, user: int = SCENARIO_USER, state: FSMContext | None = None):
+    state = state or FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=user, user_id=user))
     if voice:
         monkeypatch.setattr(settings, "yandex_stt_api_key", "test-key")
         monkeypatch.setattr(bot_voice, "_stt", AsyncMock(return_value="Азиз 50 000 вернул"))
@@ -154,26 +169,166 @@ async def send(monkeypatch, voice: bool, user: int = SCENARIO_USER) -> tuple[Mag
     return message, state
 
 
+def card(message: MagicMock) -> tuple[str, list[str]]:
+    """Последний ответ бота: текст и подписи кнопок (нет клавиатуры — пустой список)."""
+    call = message.answer.call_args
+    markup = call.kwargs.get("reply_markup")
+    return call.args[0], [button.text for row in getattr(markup, "inline_keyboard", []) for button in row]
+
+
+def press(message: MagicMock, label: str, user: int = SCENARIO_USER) -> MagicMock:
+    """Нажатие кнопки label последнего ответа; ответ на нажатие — в callback.message.edit_text."""
+    markup = message.answer.call_args.kwargs["reply_markup"]
+    callback = MagicMock()
+    callback.data = next(b.callback_data for row in markup.inline_keyboard for b in row if b.text == label)
+    callback.from_user.id = user
+    callback.message.edit_text = AsyncMock()
+    callback.answer = AsyncMock()
+    return callback
+
+
+async def operations(engine) -> list:
+    return await fetch(engine, "SELECT id FROM transactions ORDER BY id")
+
+
+async def left(sessions, person: str = "Азиз") -> dict:
+    async with sessions() as session:
+        return await service.debt_totals(session, user_id=SCENARIO_USER, person_name=person)
+
+
 @pytest.mark.parametrize("voice", [False, True], ids=["text", "voice"])
-async def test_debt_return_answered_as_unknown_until_c5(bot_db, fresh_engine, scenario_sessions, monkeypatch,
-                                                        caplog, voice):
+async def test_card_shows_return_and_base_untouched(bot_db, fresh_engine, scenario_sessions, monkeypatch, caplog,
+                                                    voice):
     caplog.set_level(logging.DEBUG)
     await give(scenario_sessions, "Азиз")
-    before = await fetch(fresh_engine, "SELECT id FROM transactions")
+    before = await operations(fresh_engine)
     create = model_answer(monkeypatch, debt_return())
 
     message, state = await send(monkeypatch, voice)
 
-    assert "Азиз" in create.call_args.kwargs["system"]  # имя дошло до модели, ответ — debt_return
-    assert "Не смог" in message.answer.call_args.args[0]
-    assert "reply_markup" not in message.answer.call_args.kwargs
-    assert await state.get_state() is None
-    assert await fetch(fresh_engine, "SELECT id FROM transactions") == before
-    async with scenario_sessions() as session:
-        assert await service.debt_totals(session, user_id=SCENARIO_USER, person_name="Азиз") \
-            == {("they_owe", "UZS"): Decimal("200000.00")}
-    await assert_one_truth(fresh_engine)
+    assert "Азиз" in create.call_args.kwargs["system"]
+    text, buttons = card(message)
+    assert "Азиз" in text and "50,000 UZS" in text and "200,000 UZS → 150,000 UZS" in text
+    assert SAVE in buttons
+    assert await state.get_state() == "TransactionConfirm:waiting_confirm"
+    assert await operations(fresh_engine) == before
+    assert await left(scenario_sessions) == {("they_owe", "UZS"): Decimal("200000.00")}
     assert "Азиз" not in caplog.text
+
+
+async def test_voice_card_same_as_text(bot_db, scenario_sessions, monkeypatch):
+    await give(scenario_sessions, "Азиз")
+    model_answer(monkeypatch, debt_return())
+
+    by_text, _ = await send(monkeypatch, voice=False)
+    by_voice, _ = await send(monkeypatch, voice=True)
+
+    assert card(by_voice) == card(by_text)
+
+
+async def test_save_writes_return_everywhere(api, bot_db, fresh_engine, scenario_sessions, monkeypatch):
+    await give(scenario_sessions, "Азиз")
+    income_before = (await api.get("/api/dashboard/")).json()["summary"]["income"]
+    model_answer(monkeypatch, debt_return())
+    message, state = await send(monkeypatch, voice=False)
+
+    callback = press(message, SAVE)
+    await bot_transactions.handle_confirm(callback, state)
+
+    assert "150,000 UZS" in callback.message.edit_text.call_args.args[0]
+    assert await left(scenario_sessions) == {("they_owe", "UZS"): Decimal("150000.00")}
+    debts_message = text_message()
+    await bot_debts.cmd_debts(debts_message)
+    assert "Мне должны: <b>150,000 UZS</b>" in debts_message.answer.call_args.args[0]
+    persons = (await api.get("/api/debts/persons")).json()
+    assert [(p["person_name"], p["they_owe"]) for p in persons] == [("Азиз", {"UZS": 150000})]
+    assert (await api.get("/api/dashboard/")).json()["summary"]["income"] == income_before
+    await assert_one_truth(fresh_engine)
+
+
+async def test_second_save_writes_once_and_cancel_writes_nothing(bot_db, fresh_engine, scenario_sessions,
+                                                                 monkeypatch):
+    await give(scenario_sessions, "Азиз")
+    model_answer(monkeypatch, debt_return())
+    message, state = await send(monkeypatch, voice=False)
+    callback = press(message, SAVE)
+
+    await bot_transactions.handle_confirm(callback, state)
+    await bot_transactions.handle_confirm(callback, state)
+
+    repayments = await fetch(fresh_engine, "SELECT count(*) FROM debt_links WHERE role = 'repayment'")
+    assert repayments == [(1,)]
+    assert await left(scenario_sessions) == {("they_owe", "UZS"): Decimal("150000.00")}
+
+    before = await operations(fresh_engine)
+    message, state = await send(monkeypatch, voice=False)
+    await bot_transactions.handle_confirm(press(message, "❌ Отмена"), state)
+    assert await operations(fresh_engine) == before
+    assert await state.get_state() is None
+    await assert_one_truth(fresh_engine)
+
+
+@pytest.mark.parametrize("answer, expected", [
+    (debt_return(direction="i_owe"), "не должен"),
+    (debt_return(amount=250000), "больше остатка"),
+    (debt_return(currency="EUR"), "UZS, USD, RUB"),
+], ids=["no-debt", "over-remainder", "currency"])
+@pytest.mark.parametrize("voice", [False, True], ids=["text", "voice"])
+async def test_refusal_card_without_save(bot_db, fresh_engine, scenario_sessions, monkeypatch, answer, expected,
+                                         voice):
+    await give(scenario_sessions, "Азиз")
+    before = await operations(fresh_engine)
+    model_answer(monkeypatch, answer)
+
+    message, state = await send(monkeypatch, voice)
+
+    text, buttons = card(message)
+    assert expected in text and "EUR" not in text
+    assert SAVE not in buttons
+    assert await state.get_state() is None
+    assert await operations(fresh_engine) == before
+
+
+async def test_uz_card_and_answer(bot_db, scenario_sessions, monkeypatch):
+    async with scenario_sessions() as session:
+        session.add(User(telegram_id=SCENARIO_USER, lang="uz"))
+        await session.commit()
+    await give(scenario_sessions, "Азиз")
+    uz = bot_debts._T["uz"]
+    model_answer(monkeypatch, debt_return())
+    message, state = await send(monkeypatch, voice=False)
+
+    text, _ = card(message)
+    assert uz["ret_they_owe"].split("{")[0] in text and "Qoldiq" in text
+
+    callback = press(message, SAVE)
+    await bot_transactions.handle_confirm(callback, state)
+    assert "Yozildi" in callback.message.edit_text.call_args.args[0]
+    assert "Qoldiq: <b>150,000 UZS</b>" in callback.message.edit_text.call_args.args[0]
+
+
+@pytest.mark.parametrize("paid, written, remainder", [
+    ("100000", True, "50000.00"),  # остаток 100 000 — 50 000 пишется по свежему остатку
+    ("180000", False, "20000.00"),  # остаток 20 000 — сервис отказывает, база прежняя
+], ids=["fresh-remainder", "refused"])
+async def test_remainder_changed_after_card(bot_db, fresh_engine, scenario_sessions, monkeypatch, paid, written,
+                                            remainder):
+    await give(scenario_sessions, "Азиз")
+    model_answer(monkeypatch, debt_return())
+    message, state = await send(monkeypatch, voice=False)
+    async with scenario_sessions() as session:  # другим путём, пока карточка на экране
+        await service.repay_debts(session, user_id=SCENARIO_USER, direction="they_owe", person_name="Азиз",
+                                  amount=Decimal(paid), currency="UZS")
+    before = await operations(fresh_engine)
+
+    callback = press(message, SAVE)
+    await bot_transactions.handle_confirm(callback, state)
+
+    answer = callback.message.edit_text.call_args.args[0]
+    assert ("Записано" in answer) == written and ("не записан" in answer) != written
+    assert len(await operations(fresh_engine)) == len(before) + written
+    assert await left(scenario_sessions) == {("they_owe", "UZS"): Decimal(remainder)}
+    await assert_one_truth(fresh_engine)
 
 
 @pytest.mark.parametrize("voice", [False, True], ids=["text", "voice"])
