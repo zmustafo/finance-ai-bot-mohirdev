@@ -72,13 +72,15 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
 
   const load = useCallback((silent = false) => {
     if (!silent) setLoading(true)
-    getPersonDetail(personName).then(setData).finally(() => setLoading(false))
+    // сбой: data не трогаем — первая загрузка покажет ошибку с «Повторить», тихая оставит прежнюю карточку
+    getPersonDetail(personName).then(setData).catch(() => {}).finally(() => setLoading(false))
   }, [personName])
 
   // первая загрузка — с заглушками (loading с начала true), повторные по reloadKey — без них
   useEffect(() => { load(true) }, [load, reloadKey])
 
   const hasTx = (data?.transactions.length ?? 0) > 0
+  const failed = !loading && !data
   // пары направление–валюта с остатком > 0; старый сервер остатков не отдаёт — тогда карточек нет
   const hasRest = !!data?.they_owe && !!data?.i_owe
   const pairs = hasRest ? DIRS.flatMap(dir => {
@@ -172,7 +174,7 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
         </button>
         <h1>{personName}</h1>
         {/* Удалить человека — только если нет ни одной транзакции */}
-        {!hasTx && !loading && (
+        {!hasTx && !loading && !failed && (
           <button type="button" className="icon-btn danger" data-act="del-person" aria-label={tp.delPerson}
             onClick={handleDeletePerson} disabled={deletingPerson}><TrashIcon /></button>
         )}
@@ -208,14 +210,23 @@ export default function Person({ personName, onBack, onClosed, reloadKey = 0 }: 
         <div className="bal"><div className="bal-in"><p className="bal-dir">{t.allClosed}</p></div></div>
       )}
 
-      <div className="acts">
+      {!failed && <div className="acts">
         <button type="button" className="btn btn-2" data-dir="they_owe" onClick={() => setAddDir('they_owe')}><PlusIcon /><span>{tp.gaveBtn}</span></button>
         <button type="button" className="btn btn-2" data-dir="i_owe" onClick={() => setAddDir('i_owe')}><PlusIcon /><span>{tp.tookBtn}</span></button>
         <button type="button" className="btn btn-2 wide" data-act="open-report" onClick={() => setReportOpen(true)}>{tReports.reportBtn}</button>
-      </div>
+      </div>}
 
       {loading ? (
         <ListSkeleton rows={3} />
+      ) : failed ? (
+        /* как ошибка списка (List.tsx): причина и «Повторить» — загрузка заново с заглушками */
+        <div className="center" role="alert">
+          <p className="big" aria-hidden="true">⚠️</p>
+          <h2>{tl.errTitle}</h2>
+          <p>{tl.errHint}</p>
+          <p className="code">{t.errConn}</p>
+          <button type="button" className="btn-main inline" onClick={() => load()}>{tl.retry}</button>
+        </div>
       ) : (
         data && (
           <section className="sec" aria-labelledby="sec-history">
