@@ -1,5 +1,5 @@
 {
- "_about": "Ответы API для scripts/screen_states.py в виде договора API этапа 2 (docs/api-debts.md): ключ — «МЕТОД путь» без параметров запроса, значение — {status, body}; \"hold\": true — ответ задержан, на снимке запрос ещё идёт. app — запросы приложения по пути к вкладке «Долги» (главная, настройки, сессия), действуют во всех состояниях; остальные ключи — состояния, их ответы поверх app. Сроки — метки {{today}}, {{today+N}}, {{today-N}}: стенд подставляет дату по местному календарю. Люди вымышленные — из scripts/seed_demo.py; Азиз с долгом в обе стороны и просроченный срок есть только здесь. Состояния листа «Новый долг» (c1_new_debt, c1_invalid, c2_take_usd, add_conflict, add_fail, plus_aziz, esc_focus, add_open) берут ответы списка из list (\"_base\"), ответ POST /api/debts/ — из ответов договора; шаги — \"_steps\", их виды описаны в scripts/screen_states.py. Карточка человека и лист «Частично»: person — ответы карточек Тимура и Азиза из ответов договора поверх list; partial_return и partial_too_much — поверх person (\"_base\" может ссылаться на состояние со своим \"_base\"), ответ POST /api/debts/add_tx — из ответов договора. «Закрыть» и «Отменить» (full_return_close, full_return_undo, undo_twice, close_nothing) — поверх person; ответ карточки Азиза — списком: до закрытия, после него (и после «Отменить»), ответы POST close и DELETE — из ответов договора. История, правка и удаление (delete_issue_refused, edit_return, edit_refused, delete_return, delete_gone, delete_person_refused) — поверх person; отказы — из ответов договора, остальные ответы — в том же виде; карточка Тимура после записи — списком «до» и «после». dashboard — главная (\"_tab\"), блок «Долги» из by_currency списка.",
+ "_about": "Ответы API для scripts/screen_states.py в виде договора API этапа 2 (docs/api-debts.md): ключ — «МЕТОД путь» без параметров запроса, значение — {status, body}; \"hold\": true — ответ задержан, на снимке запрос ещё идёт. app — запросы приложения по пути к вкладке «Долги» (главная, настройки, сессия), действуют во всех состояниях; остальные ключи — состояния, их ответы поверх app. Сроки — метки {{today}}, {{today+N}}, {{today-N}}: стенд подставляет дату по местному календарю. Люди вымышленные — из scripts/seed_demo.py; Азиз с долгом в обе стороны и просроченный срок есть только здесь. Состояния листа «Новый долг» (c1_new_debt, c1_invalid, c2_take_usd, add_conflict, add_fail, plus_aziz, esc_focus, add_open) берут ответы списка из list (\"_base\"), ответ POST /api/debts/ — из ответов договора; шаги — \"_steps\", их виды описаны в scripts/screen_states.py. Карточка человека и лист «Частично»: person — ответы карточек Тимура и Азиза из ответов договора поверх list; partial_return и partial_too_much — поверх person (\"_base\" может ссылаться на состояние со своим \"_base\"), ответ POST /api/debts/add_tx — из ответов договора. «Закрыть» и «Отменить» (full_return_close, full_return_undo, undo_twice, close_nothing) — поверх person; ответ карточки Азиза — списком: до закрытия, после него (и после «Отменить»), ответы POST close и DELETE — из ответов договора. История, правка и удаление (delete_issue_refused, edit_return, edit_refused, edit_gone, delete_return, delete_gone, delete_person_refused) — поверх person; отказы — из ответов договора (у edit_gone — строка 404 договора, раздел 2), остальные ответы — в том же виде; карточка Тимура после записи — списком «до» и «после». dashboard — главная (\"_tab\"), блок «Долги» из by_currency списка.",
  "app": {
   "GET /api/users/settings": {
    "status": 200,
@@ -2363,6 +2363,196 @@
    }
   ]
  },
+ "edit_gone": {
+  "_base": "person",
+  "_wait": "list",
+  "GET /api/debts/persons/Тимур": [
+   {
+    "status": 200,
+    "body": {
+     "person_name": "Тимур",
+     "they_owe": {
+      "UZS": 1500000,
+      "USD": 100
+     },
+     "i_owe": {},
+     "due": {
+      "they_owe": {
+       "UZS": "{{today+14}}T00:00:00",
+       "USD": null
+      },
+      "i_owe": {}
+     },
+     "debts": [
+      {
+       "id": 6,
+       "direction": "they_owe",
+       "person_name": "Тимур",
+       "amount": 100,
+       "paid_amount": 0,
+       "currency": "USD",
+       "due_date": null,
+       "status": "active",
+       "description": null
+      },
+      {
+       "id": 3,
+       "direction": "they_owe",
+       "person_name": "Тимур",
+       "amount": 2000000,
+       "paid_amount": 500000,
+       "currency": "UZS",
+       "due_date": "{{today+14}}T00:00:00",
+       "status": "partial",
+       "description": "на ремонт"
+      }
+     ],
+     "transactions": [
+      {
+       "id": 107,
+       "type": "income",
+       "amount": 500000,
+       "currency": "UZS",
+       "category": "Долг возвращён",
+       "description": null,
+       "source": "debt_returned",
+       "date": "{{today-1}}T12:00:00"
+      },
+      {
+       "id": 106,
+       "type": "expense",
+       "amount": 100,
+       "currency": "USD",
+       "category": "Долг выдан",
+       "description": null,
+       "source": "debt_given",
+       "date": "{{today-4}}T12:00:00"
+      },
+      {
+       "id": 103,
+       "type": "expense",
+       "amount": 2000000,
+       "currency": "UZS",
+       "category": "Долг выдан",
+       "description": "на ремонт",
+       "source": "debt_given",
+       "date": "{{today-20}}T12:00:00"
+      }
+     ]
+    }
+   },
+   {
+    "status": 200,
+    "body": {
+     "person_name": "Тимур",
+     "they_owe": {
+      "UZS": 2000000,
+      "USD": 100
+     },
+     "i_owe": {},
+     "due": {
+      "they_owe": {
+       "UZS": "{{today+14}}T00:00:00",
+       "USD": null
+      },
+      "i_owe": {}
+     },
+     "debts": [
+      {
+       "id": 6,
+       "direction": "they_owe",
+       "person_name": "Тимур",
+       "amount": 100,
+       "paid_amount": 0,
+       "currency": "USD",
+       "due_date": null,
+       "status": "active",
+       "description": null
+      },
+      {
+       "id": 3,
+       "direction": "they_owe",
+       "person_name": "Тимур",
+       "amount": 2000000,
+       "paid_amount": 0,
+       "currency": "UZS",
+       "due_date": "{{today+14}}T00:00:00",
+       "status": "active",
+       "description": "на ремонт"
+      }
+     ],
+     "transactions": [
+      {
+       "id": 106,
+       "type": "expense",
+       "amount": 100,
+       "currency": "USD",
+       "category": "Долг выдан",
+       "description": null,
+       "source": "debt_given",
+       "date": "{{today-4}}T12:00:00"
+      },
+      {
+       "id": 103,
+       "type": "expense",
+       "amount": 2000000,
+       "currency": "UZS",
+       "category": "Долг выдан",
+       "description": "на ремонт",
+       "source": "debt_given",
+       "date": "{{today-20}}T12:00:00"
+      }
+     ]
+    }
+   }
+  ],
+  "_steps": [
+   {
+    "click": ".row.they:has-text(\"Тимур\") .row-main"
+   },
+   {
+    "expect": "!!document.querySelector('.debts-person[data-state=\"ready\"]')"
+   },
+   {
+    "expect": "(s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"]')?.innerText ?? '').includes('+1 500 000 UZS') && (s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"they_owe\"][data-cur=\"USD\"]')?.innerText ?? '').includes('+100 USD') && document.querySelectorAll('.debts-person .txs .tx').length === 3"
+   },
+   {
+    "click": ".debts-person [data-tx=\"107\"] [data-act=\"edit-op\"]"
+   },
+   {
+    "fill": "#f-eamount",
+    "text": "450000"
+   },
+   {
+    "click": ".sheet-layer [data-act=\"save-op\"]"
+   },
+   {
+    "expect": "!document.querySelector('[role=\"dialog\"]')"
+   },
+   {
+    "expect": "(m => !!m && m.getBoundingClientRect().bottom <= innerHeight - 64)(document.querySelector('.debts-person .del-msg[role=\"alert\"]'))"
+   },
+   {
+    "expect": "/Запись уже удалена|Yozuv allaqachon o.chirilgan/.test(document.querySelector('.debts-person .del-msg[role=\"alert\"]').innerText) && !document.querySelector('.debts-person [data-tx=\"107\"]') && (s => s.replace(/\\s/g, ' '))(document.querySelector('.debts-person .bal[data-dir=\"they_owe\"][data-cur=\"UZS\"]')?.innerText ?? '').includes('+2 000 000 UZS')"
+   },
+   {
+    "posts": 1
+   },
+   {
+    "body": {
+     "amount": 450000,
+     "type": null,
+     "currency": null
+    }
+   }
+  ],
+  "PUT /api/transactions/107": {
+   "status": 404,
+   "body": {
+    "detail": "Долг не найден"
+   }
+  }
+ },
  "delete_return": {
   "_base": "person",
   "_wait": "list",
@@ -2774,6 +2964,9 @@
    },
    {
     "posts": 0
+   },
+   {
+    "expect": "[...document.querySelectorAll('[data-debts] p')].filter(p => p.parentElement.firstElementChild !== p).every(p => p.getBoundingClientRect().height < parseFloat(getComputedStyle(p).fontSize) * 2)"
    }
   ]
  }
