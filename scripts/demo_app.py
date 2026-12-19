@@ -26,6 +26,15 @@ ROOT = Path(__file__).resolve().parents[1]
 PORT = 8000
 BASE = f"http://127.0.0.1:{PORT}"
 SCREEN = {"width": 390, "height": 844}
+# элементы с position: fixed (кнопка «＋», нижнее меню) поверх блока — как COVERED_BY в tests/e2e/test_home_layout.py
+COVERED_BY = """el => {
+    const r = el.getBoundingClientRect();
+    return [...document.querySelectorAll('body *')]
+        .filter(n => getComputedStyle(n).position === 'fixed' && n.getClientRects().length)
+        .filter(n => { const f = n.getBoundingClientRect();
+                       return f.left < r.right && f.right > r.left && f.top < r.bottom && f.bottom > r.top; })
+        .map(n => n.tagName.toLowerCase());
+}"""
 
 
 def sign_init_data(user_id: int, first_name: str) -> str:
@@ -86,7 +95,8 @@ def open_app(browser, url: str, theme: str, lang: str):
 
 
 def shoot_dashboard(page) -> None:
-    """09 и 01 — главная: верх с балансом месяца и карточка «Долги» внизу."""
+    """09 и 01 — главная: верх с балансом месяца и конец страницы, где карточку «Долги» не закрывают ни кнопка «＋»,
+    ни нижнее меню."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError  # зависимость только для разработки
 
     page.get_by_role("button", name="Главная", exact=True).click()  # ждёт, пока уйдёт заставка
@@ -94,24 +104,21 @@ def shoot_dashboard(page) -> None:
     debts_block.wait_for()
     # верх главной — пара «было / стало» к docs/readme/before/01-dashboard.png: баланс, доходы и расходы месяца
     shoot(page, "09-dashboard-top.png", page.get_by_text("Баланс месяца", exact=True))
-    # прогноз приходит отдельным запросом, а 1-го и 2-го числа месяца главная его не рисует (Dashboard.tsx)
+    # прогноз приходит отдельным запросом, а 1-го и 2-го числа месяца главная его не рисует (Dashboard.tsx):
+    # конец страницы считаем, когда карточки встали
     try:
         page.get_by_text("Прогноз на месяц", exact=True).wait_for(timeout=5000)
     except PlaywrightTimeoutError:
-        print("Прогноза на главной нет: верх снимка 01 — край карточки «Долги»")
+        print("Прогноза на главной нет: на снимке 01 его карточки не будет")
     # вкладка въезжает снизу на 12 px за 0,25 с (motion, App.tsx): прокрутка посреди въезда сдвинула бы кадр,
     # а scroll_into_view_if_needed ждёт, пока элемент перестанет двигаться
     debts_block.scroll_into_view_if_needed()
-    # карточка «Долги» — последняя на главной; верх кадра — край карточки «Прогноз на месяц», а не середина
-    # текста, и под ней до нижнего меню помещается вся карточка долгов по валютам
-    fits = debts_block.evaluate("""el => {
-        const card = el.parentElement.parentElement;  // ячейка → сетка → карточка «Долги»
-        const forecast = [...card.parentElement.children].find(c => c.textContent.includes('Прогноз на месяц'));
-        (forecast ?? card).scrollIntoView({block: 'start'});
-        return card.getBoundingClientRect().bottom <= document.querySelector('nav').getBoundingClientRect().top;
-    }""")
-    if not fits:
-        sys.exit("Карточка «Долги» на главной уходит под нижнее меню — снимок 01 не снят")
+    # кадр — конец страницы: под последней карточкой, «Долги», отступ, и она выше кнопки «＋» (0.14.0); выше по
+    # странице кнопка ложится на угол «Я должен»
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    covered = page.get_by_role("region", name="Долги").evaluate(COVERED_BY)
+    if covered:
+        sys.exit(f"Карточку «Долги» на главной закрывает {', '.join(covered)} — снимок 01 не снят")
     shoot(page, "01-dashboard.png", debts_block)
 
 
