@@ -126,6 +126,8 @@ async def list_persons(
     """Люди с остатками и сроками — только из сервиса долгов; новые по последней операции вверх, без операций — в конец."""
     result = []
     for person in await service.list_people(db, user_id=user_id):
+        # shortcut: история — отдельным запросом на каждого человека, для десятков людей хватает; при сотнях —
+        # в сервис «история всех людей одним запросом» (decisions.md, 19.12, «Чтение одного человека и история…»)
         history = await service.person_history(db, user_id=user_id, person_name=person.name)
         sides = _sides(person)
         result.append((history[0].date if history else datetime.min, {
@@ -142,6 +144,8 @@ async def get_person_detail(
     user_id: int = Depends(get_owner_id),
 ):
     """Карточка человека: его долги (новые сверху), история по связям и по имени, остатки и сроки — из сервиса."""
+    # shortcut: читает всех людей пользователя ради одного, для десятков людей хватает; при сотнях — в сервис
+    # «чтение одного человека» (decisions.md, 19.12, «Чтение одного человека и история…»)
     people = await service.list_people(db, user_id=user_id)
     person = next((p for p in people if p.name == person_name), service.Person(person_name, {}, {}, ()))
     transactions = await service.person_history(db, user_id=user_id, person_name=person_name)
