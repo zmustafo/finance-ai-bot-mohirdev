@@ -200,7 +200,8 @@ async def _create_model_tables(conn) -> None:
 def v090_rows() -> dict[str, list[dict]]:
     """Вымышленные строки, как их пишет v0.9.0, — все девять видов из docs/ARCHITECTURE.md, раздел 3, и трудные
     случаи переноса: возврат из Mini App на две выдачи, переплаты, код валюты не из списка, удалённые записи,
-    второй пользователь с тем же именем. paid_amount и статус — как их оставляет DebtRepository.mark_returned."""
+    второй пользователь с тем же именем. paid_amount и статус — как их оставлял DebtRepository.mark_returned v0.9.0
+    (метод удалён в 0.12.0: после сервиса долгов его никто не вызывал)."""
     t0 = V090_T0
     second, hour, day = timedelta(seconds=1), timedelta(hours=1), timedelta(days=1)
     a, b = V090_USER_ID, V090_USER_ID + 1
