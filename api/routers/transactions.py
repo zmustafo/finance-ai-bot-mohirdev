@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.deps import call_debt_service, get_db, get_owner_id
+from api.deps import NOT_FOUND, call_debt_service, get_db, get_owner_id
 from core.services import debts as debt_service
 from db.models import DebtLink
 from db.models.transaction import Transaction as TxModel
@@ -148,7 +148,7 @@ async def update_transaction(
     except debt_service.NotLinkedError:
         tx = await TransactionRepository(db).update(tx_id, user_id, **changes)
     if not tx:
-        raise HTTPException(status_code=404, detail="Transaction not found")
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
     return {
         "id": tx.id,
         "type": tx.type,
